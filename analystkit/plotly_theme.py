@@ -1,27 +1,25 @@
-"""Plotly theme management — the core of AnalystKit.
+"""Plotly rendering mechanics for the governed AnalystKit report profile."""
 
-apply_theme() is the main entry point. It brands any Plotly figure with
-Bitwise styling: colors, fonts, grid, legend, and — crucially — font sizes
-that scale automatically with the chart dimensions so you never have to
-fiddle with point sizes when switching between a 825px sidebar chart and
-a 1800px full-width hero.
-"""
+from datetime import date, datetime
 
-import plotly.graph_objects as go
-import plotly.express as px
 import numpy as np
 from .colors import (
-    STYLE_DEFAULTS, CHART_COLORS, SIZE_PRESETS, MARGIN_PRESETS,
-    FONT_FAMILIES, FONT_SIZES, COLOR_HIERARCHY, BITWISE_COLORS,
-    compute_font_sizes, compute_font_scale,
+    CHART_COLORS, LEGEND_SWATCH_OPACITY, SERIES_OPACITY, colors_for,
+    colors_for_series, is_bitwise, to_rgba,
 )
+from .layout import (
+    ALL_SIZE_PRESETS, CHART_PROFILE_DEFAULTS, DRAW_LEGEND, MARGIN_PRESETS,
+    PLOTLY_AXIS_LABEL_STANDOFF, STYLE_DEFAULTS, chart_type_for_figure,
+    clear_chart_title, legend_layout, tick_length, trace_layout,
+)
+from .typography import compute_font_sizes, pt_to_px
 
 
 # ─────────────────────────────────────────────
 # Internal helpers
 # ─────────────────────────────────────────────
 
-def _calculate_axis_buffer(values):
+def _calculate_axis_buffer(values, include_zero: bool = False):
     """Calculate axis range with a small buffer so the tallest bar / highest
     point isn't clipped by the plot boundary."""
     if not values:
@@ -30,12 +28,18 @@ def _calculate_axis_buffer(values):
     data = data[np.isfinite(data)]
     if len(data) == 0:
         return None
+    if include_zero:
+        data = np.append(data, 0.0)
 
     data_min = float(np.min(data))
     data_max = float(np.max(data))
     data_range = data_max - data_min
 
-    buffer = max(data_range * 0.02, abs(data_max) * 0.005)
+    axis_defaults = STYLE_DEFAULTS["axis"]
+    buffer = max(
+        data_range * axis_defaults["range_buffer_fraction"],
+        abs(data_max) * axis_defaults["range_buffer_max_fraction"],
+    )
     return (data_min, data_max + buffer)
 
 
@@ -51,35 +55,121 @@ def _apply_axis_buffers(fig):
     )
 
     if is_horizontal_bar:
-        vals = []
-        for t in fig.data:
-            if hasattr(t, 'x') and t.x is not None:
-                try:
-                    arr = np.array(t.x, dtype=float)
-                except (TypeError, ValueError):
-                    continue
-                vals.extend(arr[np.isfinite(arr)].tolist())
-        rng = _calculate_axis_buffer(vals)
+        vals = _value_axis_extents(fig, value_axis='x', category_axis='y')
+        rng = _calculate_axis_buffer(vals, include_zero=True)
         if rng:
             fig.update_xaxes(range=list(rng))
     else:
-        vals = []
-        for t in fig.data:
-            if hasattr(t, 'y') and t.y is not None:
-                try:
-                    arr = np.array(t.y, dtype=float)
-                except (TypeError, ValueError):
-                    continue
-                vals.extend(arr[np.isfinite(arr)].tolist())
-        rng = _calculate_axis_buffer(vals)
+        vals = _value_axis_extents(fig, value_axis='y', category_axis='x')
+        rng = _calculate_axis_buffer(vals, include_zero=any(
+            getattr(t, 'type', None) in ('bar', 'histogram', 'funnel')
+            or getattr(t, 'stackgroup', None)
+            or str(getattr(t, 'fill', '') or '').startswith('tozero')
+            for t in fig.data
+        ))
         if rng:
             fig.update_yaxes(range=list(rng))
 
 
-def _scaled_tick_len(width: int, height: int) -> int:
-    """Scale tick-mark length proportionally to chart size."""
-    scale = compute_font_scale(width, height)
-    return max(6, round(19 * scale))
+def _value_axis_extents(fig, value_axis: str, category_axis: str):
+    """Collect visible value extents, including cumulative stack totals."""
+    values = []
+    stacks = {}
+    barmode = str(getattr(fig.layout, 'barmode', '') or '').lower()
+
+    for trace_index, trace in enumerate(fig.data):
+        current = getattr(trace, value_axis, None)
+        if current is None:
+            continue
+        try:
+            numeric = np.array(current, dtype=float)
+        except (TypeError, ValueError):
+            continue
+
+        trace_type = getattr(trace, 'type', '')
+        stackgroup = getattr(trace, 'stackgroup', None)
+        is_stacked_bar = trace_type == 'bar' and barmode in ('stack', 'relative')
+        if stackgroup:
+            group = ('area', stackgroup)
+        elif is_stacked_bar:
+            group = ('bar', getattr(trace, 'offsetgroup', None) or '__all__')
+        else:
+            values.extend(numeric[np.isfinite(numeric)].tolist())
+            continue
+
+        categories = getattr(trace, category_axis, None)
+        categories = list(categories) if categories is not None else list(range(len(numeric)))
+        bucket = stacks.setdefault(group, {})
+        for point_index, value in enumerate(numeric):
+            if not np.isfinite(value):
+                continue
+            category = categories[point_index] if point_index < len(categories) else point_index
+            try:
+                hash(category)
+                key = category
+            except TypeError:
+                key = repr(category)
+            positive, negative = bucket.get(key, (0.0, 0.0))
+            if value >= 0:
+                positive += float(value)
+            else:
+                negative += float(value)
+            bucket[key] = (positive, negative)
+
+    barnorm = str(getattr(fig.layout, 'barnorm', '') or '').lower()
+    for (kind, _), category_totals in stacks.items():
+        if kind == 'bar' and barnorm in ('percent', 'fraction'):
+            upper = 100.0 if barnorm == 'percent' else 1.0
+            values.extend((0.0, upper))
+            continue
+        for positive, negative in category_totals.values():
+            values.extend((negative, positive))
+    return values
+
+
+def _x_tick_len(fig) -> int:
+    """Return the fixed 4.5 pt report tick length in Plotly CSS pixels."""
+    return round(pt_to_px(tick_length(chart_type_for_figure(fig))))
+
+
+def _is_date_value(value) -> bool:
+    """True when Plotly will infer a value as a date rather than a category."""
+    if isinstance(value, (date, datetime, np.datetime64)):
+        return True
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+def _categorical_x_range(fig):
+    """Return a closed category-band range so both boundary ticks are visible."""
+    explicit_type = str(getattr(fig.layout.xaxis, 'type', '') or '').lower()
+    if explicit_type == 'date':
+        return None
+    values = []
+    for trace in fig.data:
+        current = getattr(trace, 'x', None)
+        if current is not None:
+            values.extend(value for value in current if value is not None)
+    if not values:
+        return None
+    if explicit_type != 'category' and (
+        not all(isinstance(value, str) for value in values)
+        or all(_is_date_value(value) for value in values)
+    ):
+        return None
+    categories = list(dict.fromkeys(values))
+    return [-0.5, len(categories) - 0.5]
+
+
+def _is_area_trace(trace) -> bool:
+    """True when a scatter trace draws an area rather than an unfilled line."""
+    fill = str(getattr(trace, 'fill', '') or '').lower()
+    return bool(getattr(trace, 'stackgroup', None) or (fill and fill != 'none'))
 
 
 # ─────────────────────────────────────────────
@@ -88,8 +178,9 @@ def _scaled_tick_len(width: int, height: int) -> int:
 
 def apply_theme(
     fig,
-    size_preset: str = 'full',
-    margin_preset: str = 'minimal',
+    size_preset: str = None,
+    margin_preset: str = None,
+    legend_preset: str = None,
     width: int = None,
     height: int = None,
     auto_colors: bool = True,
@@ -98,95 +189,132 @@ def apply_theme(
 
     This is the primary entry point for AnalystKit. It handles:
 
-    • Dimensions — via ``size_preset`` or explicit ``width``/``height``.
-    • Font scaling — all font sizes adjust automatically to the chosen
-      dimensions so text looks proportional at every aspect ratio.
+    • Dimensions — via ``size_preset``; explicit ``width``/``height`` are
+      available for non-governed custom output.
+    • Typography — every chart role uses the canvas-specific Mono Book size.
     • Grid & axes — horizontal gridlines on the y-axis, no vertical grid,
       clean zero-line styling.
-    • Legend — horizontal, top-right, transparent background, circle markers.
-    • Colors — when ``auto_colors=True`` (default) and traces don't already
-      have explicit colors, the Bitwise palette is applied using the
-      curated hierarchy.
+    • Legend — omitted from report charts; the document owns the key.
+    • Colors — when ``auto_colors=True`` (default), scalar trace colors are
+      assigned from the canonical hierarchy. Set it to False to preserve
+      manually assigned semantic colors.
 
     Args:
         fig: Any ``plotly.graph_objects.Figure``.
-        size_preset: A key from ``SIZE_PRESETS`` (e.g. 'full', '18:9', '1:1').
-            Ignored when ``width``/``height`` are given explicitly.
-        margin_preset: A key from ``MARGIN_PRESETS`` ('minimal', 'standard', 'wide').
-        width: Explicit width in pixels. Overrides ``size_preset``.
-        height: Explicit height in pixels. Overrides ``size_preset``.
-        auto_colors: When True, apply Bitwise palette automatically to
-            traces that don't already have colors set.
+        size_preset: A key from ``ALL_SIZE_PRESETS``. Defaults to the report
+            profile's canonical size; ignored when both explicit dimensions are given.
+        margin_preset: A key from ``MARGIN_PRESETS`` ('none', 'minimal',
+            'standard', 'wide'). Defaults to the report profile's margin.
+        legend_preset: A key from ``LEGEND_PRESETS`` ('top-right',
+            'top-center', 'right').
+        width: Optional explicit width in pixels; it must match ``size_preset``.
+        height: Optional explicit height in pixels; it must match ``size_preset``.
+        auto_colors: When True, assign the canonical palette to scalar-color
+            traces. Set False for manually assigned semantic colors. Per-point
+            color arrays and continuous color encodings are preserved.
 
     Returns:
         The same figure, mutated in-place (also returned for chaining).
     """
 
     # --- Resolve dimensions ---------------------------------------------------
-    if width is None or height is None:
-        size = SIZE_PRESETS.get(size_preset, SIZE_PRESETS['full'])
-        width = width or size['width']
-        height = height or size['height']
+    report_defaults = CHART_PROFILE_DEFAULTS["report"]
+    size_preset = size_preset or report_defaults["size_preset"]
+    margin_preset = margin_preset or report_defaults["margin_preset"]
+    legend_preset = legend_preset or report_defaults["legend_preset"]
+    if size_preset not in ALL_SIZE_PRESETS:
+        raise ValueError(
+            f"Unknown size preset {size_preset!r}. Use one of {tuple(ALL_SIZE_PRESETS)}"
+        )
+    if margin_preset not in MARGIN_PRESETS:
+        raise ValueError(
+            f"Unknown margin preset {margin_preset!r}. Use one of {tuple(MARGIN_PRESETS)}"
+        )
 
-    margin = MARGIN_PRESETS.get(margin_preset, MARGIN_PRESETS['minimal'])
+    size = ALL_SIZE_PRESETS[size_preset]
+    if width is not None and width != size['width']:
+        raise ValueError(f"width must match the {size_preset!r} preset ({size['width']} px)")
+    if height is not None and height != size['height']:
+        raise ValueError(f"height must match the {size_preset!r} preset ({size['height']} px)")
+    width = size['width']
+    height = size['height']
 
-    # --- Compute scaled font sizes --------------------------------------------
+    margin = MARGIN_PRESETS[margin_preset]
+
+    # Typography supplies one canvas-specific size for every chart role.
     fonts = compute_font_sizes(width, height)
-    tick_len = _scaled_tick_len(width, height)
+    x_tick_len = _x_tick_len(fig)
 
     # --- Layout ---------------------------------------------------------------
+    default_font = STYLE_DEFAULTS['font']
+    default_title_font = STYLE_DEFAULTS['title_font']
     fig.update_layout(
         width=width,
         height=height,
         plot_bgcolor=CHART_COLORS['background'],
         paper_bgcolor=CHART_COLORS['background'],
         font=dict(
-            family=FONT_FAMILIES['primary'],
+            family=default_font['family'],
             size=fonts['axis'],
-            color=CHART_COLORS['text'],
+            color=default_font['color'],
         ),
         title_font=dict(
-            family=FONT_FAMILIES['title'],
+            family=default_title_font['family'],
             size=fonts['title'],
-            color=CHART_COLORS['text'],
+            color=default_title_font['color'],
         ),
         margin=margin,
     )
 
     # --- X-axis ---------------------------------------------------------------
+    xaxis_defaults = STYLE_DEFAULTS['xaxis']
+    tickfont_defaults = STYLE_DEFAULTS['axis_tickfont']
     fig.update_xaxes(
-        showgrid=STYLE_DEFAULTS['xaxis']['showgrid'],
-        zeroline=STYLE_DEFAULTS['xaxis']['zeroline'],
-        showline=STYLE_DEFAULTS['xaxis']['showline'],
-        title=None,
-        tickangle=0,
-        ticklen=tick_len,
-        tickwidth=1,
-        tickcolor=CHART_COLORS['grid_dark'],
+        showgrid=xaxis_defaults['showgrid'],
+        zeroline=xaxis_defaults['zeroline'],
+        showline=xaxis_defaults['showline'],
+        linecolor=xaxis_defaults['linecolor'],
+        linewidth=xaxis_defaults['linewidth'],
+        side=xaxis_defaults['side'],
+        title=xaxis_defaults['title'],
+        tickangle=xaxis_defaults['tickangle'],
+        ticks=xaxis_defaults['ticks'],
+        tickson='boundaries',
+        ticklabelposition='outside bottom',
+        ticklabelstandoff=PLOTLY_AXIS_LABEL_STANDOFF['x'],
+        ticklen=x_tick_len,
+        tickwidth=xaxis_defaults['tickwidth'],
+        tickcolor=xaxis_defaults['tickcolor'],
         tickfont=dict(
-            family=FONT_FAMILIES['primary'],
+            family=tickfont_defaults['family'],
             size=fonts['axis'],
-            color=CHART_COLORS['text'],
+            color=tickfont_defaults['color'],
         ),
     )
+    category_range = _categorical_x_range(fig)
+    if category_range is not None:
+        fig.update_xaxes(range=category_range)
 
     # --- Y-axis ---------------------------------------------------------------
+    yaxis_defaults = STYLE_DEFAULTS['yaxis']
     fig.update_yaxes(
-        showgrid=STYLE_DEFAULTS['yaxis']['showgrid'],
-        gridwidth=STYLE_DEFAULTS['yaxis']['gridwidth'],
-        gridcolor=STYLE_DEFAULTS['yaxis']['gridcolor'],
-        zeroline=STYLE_DEFAULTS['yaxis']['zeroline'],
-        zerolinewidth=STYLE_DEFAULTS['yaxis']['zerolinewidth'],
-        zerolinecolor=STYLE_DEFAULTS['yaxis']['zerolinecolor'],
-        showline=STYLE_DEFAULTS['yaxis']['showline'],
-        title=None,
-        ticklen=tick_len,
-        tickwidth=1,
-        tickcolor=CHART_COLORS['grid_dark'],
+        showgrid=yaxis_defaults['showgrid'],
+        gridwidth=yaxis_defaults['gridwidth'],
+        gridcolor=yaxis_defaults['gridcolor'],
+        zeroline=yaxis_defaults['zeroline'],
+        zerolinewidth=yaxis_defaults['zerolinewidth'],
+        zerolinecolor=yaxis_defaults['zerolinecolor'],
+        showline=yaxis_defaults['showline'],
+        title=yaxis_defaults['title'],
+        ticklabelposition='outside',
+        ticklabelstandoff=PLOTLY_AXIS_LABEL_STANDOFF['y'],
+        ticklen=yaxis_defaults['ticklen'],
+        tickwidth=yaxis_defaults['tickwidth'],
+        tickcolor=yaxis_defaults['tickcolor'],
         tickfont=dict(
-            family=FONT_FAMILIES['axis'],
+            family=tickfont_defaults['family'],
             size=fonts['axis'],
-            color=CHART_COLORS['text'],
+            color=tickfont_defaults['color'],
         ),
     )
 
@@ -194,65 +322,143 @@ def apply_theme(
     _apply_axis_buffers(fig)
 
     # --- Legend ----------------------------------------------------------------
+    legend_defaults = legend_layout(legend_preset)
+    legend_font_defaults = legend_defaults['font']
     fig.update_layout(
+        showlegend=DRAW_LEGEND,
         legend=dict(
-            borderwidth=0,
-            bgcolor='rgba(0,0,0,0)',
-            orientation='h',
-            yanchor='bottom',
-            y=1.02,
-            xanchor='right',
-            x=1,
-            title=None,
-            traceorder='normal',
+            borderwidth=legend_defaults['borderwidth'],
+            bgcolor=legend_defaults['bgcolor'],
+            orientation=legend_defaults['orientation'],
+            yanchor=legend_defaults['yanchor'],
+            y=legend_defaults['y'],
+            xanchor=legend_defaults['xanchor'],
+            x=legend_defaults['x'],
+            title=legend_defaults['title'],
+            traceorder=legend_defaults['traceorder'],
             font=dict(
-                family=FONT_FAMILIES['primary'],
+                family=legend_font_defaults['family'],
                 size=fonts['legend'],
-                color=CHART_COLORS['text'],
+                color=legend_font_defaults['color'],
             ),
         ),
     )
 
+    # Report charts contain marks, axes, and data labels only.
+    clear_chart_title(fig)
+    fig.layout.annotations = tuple(
+        annotation for annotation in (fig.layout.annotations or ())
+        if "source" not in str(annotation.name or "").lower()
+        and "source" not in str(annotation.text or "").lower()
+    )
+
+    for annotation in fig.layout.annotations:
+        annotation.font.size = fonts["annotation"]
+
     # --- Auto-color traces ----------------------------------------------------
     if auto_colors:
         _auto_apply_colors(fig)
+    _apply_trace_styles(fig, width, height)
+    _record_design_application(
+        fig,
+        size_preset=size_preset,
+        margin_preset=margin_preset,
+        legend_preset=legend_preset,
+        auto_colors=auto_colors,
+        profile='report',
+    )
 
     return fig
 
 
+def _record_design_application(
+    fig, *, size_preset: str, margin_preset: str, legend_preset: str,
+    auto_colors: bool, profile: str = None,
+):
+    """Persist the selected design contract without discarding caller metadata."""
+    meta = fig.layout.meta
+    if meta is None:
+        resolved = {}
+    elif hasattr(meta, "to_plotly_json"):
+        resolved = meta.to_plotly_json()
+    else:
+        resolved = dict(meta)
+    contract = dict(resolved.get("analystkit", {}))
+    contract.update(
+        design_size_preset=size_preset,
+        design_margin_preset=margin_preset,
+        design_legend_preset=legend_preset,
+        design_auto_colors=bool(auto_colors),
+    )
+    if profile is not None:
+        contract['profile'] = profile
+    resolved["analystkit"] = contract
+    fig.update_layout(meta=resolved)
+
+
 def _auto_apply_colors(fig):
-    """Apply Bitwise color hierarchy to traces that lack explicit colors."""
-    traces = [t for t in fig.data if t.name and t.showlegend is not False]
-    n = len(traces) if traces else len(fig.data)
-    if n == 0:
+    """Apply the canonical color hierarchy to traces without explicit colors.
+
+    Named legend traces are assigned together through ``colors_for_series``
+    so a Bitwise product takes the semantic black role without consuming a
+    palette slot. Pie slices use their labels as the series names.
+    """
+    if not fig.data:
         return
 
-    colors = get_color_palette(n)
+    series_indices = [
+        index
+        for index, trace in enumerate(fig.data)
+        if trace.type != 'pie' and not _is_legend_only_trace(trace)
+    ]
+    series_colors = colors_for_series([fig.data[index].name or '' for index in series_indices])
+    color_by_index = dict(zip(series_indices, series_colors))
+
+    color_by_name = {
+        fig.data[index].name: color
+        for index, color in color_by_index.items()
+        if fig.data[index].name
+    }
+    color_by_group = {
+        fig.data[index].legendgroup: color
+        for index, color in color_by_index.items()
+        if fig.data[index].legendgroup
+    }
+    fallback_colors = colors_for(len(fig.data))
 
     for i, trace in enumerate(fig.data):
-        color = colors[i % len(colors)]
         trace_type = getattr(trace, 'type', '')
 
-        # Only apply if no explicit color is already set
-        has_color = False
-        if hasattr(trace, 'marker') and trace.marker and getattr(trace.marker, 'color', None):
-            has_color = True
-        if hasattr(trace, 'line') and trace.line and getattr(trace.line, 'color', None):
-            has_color = True
-
-        if has_color:
+        if trace_type == 'pie':
+            labels = list(trace.labels) if trace.labels is not None else []
+            trace.update(marker_colors=colors_for_series(labels))
             continue
+
+        if trace_type in ('heatmap', 'contour'):
+            continue
+
+        marker_color = None
+        if hasattr(trace, 'marker') and trace.marker:
+            marker_color = getattr(trace.marker, 'color', None)
+        if isinstance(marker_color, (list, tuple, np.ndarray)):
+            continue
+
+        color = color_by_index.get(i)
+        if color is None and trace.name:
+            color = color_by_name.get(trace.name)
+        if color is None and trace.legendgroup:
+            color = color_by_group.get(trace.legendgroup)
+        if color is None:
+            color = fallback_colors[i]
 
         if trace_type == 'bar':
             trace.update(marker_color=color)
         elif trace_type in ('scatter', 'scattergl'):
-            trace.update(marker_color=color, line_color=color)
-        elif trace_type == 'pie':
-            # Pie charts get the full palette as a sequence
-            if not getattr(trace.marker, 'colors', None):
-                trace.update(marker_colors=colors[:len(trace.labels or [])])
-        elif trace_type in ('heatmap', 'contour'):
-            pass  # Heatmaps use colorscale, not individual colors
+            update = dict(marker_color=color, line_color=color)
+            if _is_area_trace(trace):
+                # Plotly applies fill opacity independently of trace opacity.
+                update['fillcolor'] = to_rgba(color, SERIES_OPACITY)
+            trace.update(**update)
         else:
             # Generic fallback — try marker then line
             try:
@@ -265,11 +471,53 @@ def _auto_apply_colors(fig):
                 pass
 
 
+def _is_legend_only_trace(trace) -> bool:
+    """True for marker-only traces whose coordinates contain no visible point."""
+    mode = str(getattr(trace, 'mode', '') or '')
+    if 'markers' not in mode or 'lines' in mode:
+        return False
+    values = []
+    for axis in ('x', 'y'):
+        current = getattr(trace, axis, None)
+        if current is not None:
+            values.extend(list(current))
+    return bool(values) and all(value is None for value in values)
+
+
+def _apply_trace_styles(fig, width: int, height: int):
+    """Apply canonical mark geometry and opacity from the design components."""
+    for trace in fig.data:
+        trace_type = getattr(trace, 'type', '')
+        for role in ('textfont', 'insidetextfont', 'outsidetextfont'):
+            if role in trace._valid_props:
+                getattr(trace, role).size = compute_font_sizes(width, height)['annotation']
+        legend_only = _is_legend_only_trace(trace)
+        trace.opacity = LEGEND_SWATCH_OPACITY if legend_only else SERIES_OPACITY
+
+        is_area = _is_area_trace(trace)
+        styles = trace_layout(
+            width,
+            height,
+            emphasized=is_bitwise(trace.name),
+            chart_type='area' if is_area else trace_type,
+        )
+        if trace_type in ('bar', 'histogram', 'funnel'):
+            try:
+                trace.update(marker_line_width=styles['marker_outline_width'])
+            except Exception:
+                pass
+        elif trace_type in ('scatter', 'scattergl') and not legend_only:
+            mode = str(getattr(trace, 'mode', '') or '')
+            if 'lines' in mode or is_area:
+                trace.update(line_width=styles['line_width'])
+
+
 def get_color_palette(n_colors: int):
     """Get N colors from the Bitwise brand palette.
 
-    For 1–11 colors, returns the curated hierarchy subset.
-    For >11, cycles through the full palette.
+    Delegates to :func:`analystkit.colors.colors_for`, the canonical palette
+    implementation. One to nine colors use the exact short sequence for that
+    legend count; ten or more use the wrapping full ramp.
 
     Args:
         n_colors: Number of distinct colors needed.
@@ -277,9 +525,4 @@ def get_color_palette(n_colors: int):
     Returns:
         List of hex color strings.
     """
-    if n_colors <= 0:
-        return []
-    if n_colors <= 11:
-        return COLOR_HIERARCHY.get(n_colors, BITWISE_COLORS[:n_colors])
-    import itertools
-    return list(itertools.islice(itertools.cycle(BITWISE_COLORS), n_colors))
+    return colors_for(n_colors)

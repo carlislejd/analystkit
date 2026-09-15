@@ -13,17 +13,16 @@ def _data():
                          "Gold": [0, 1, 2, 1, 4, 3, 5, 6, 5, 8, 7, 9]})
 
 
-def make_figure(profile="deck", start_date=None, end_date=None):
+def make_figure(profile="report", start_date=None, end_date=None):
     data = _data()
     for field in ("date",):
         data[field] = pd.to_datetime(data[field])
     data = data[(data.date >= pd.Timestamp(start_date or data.date.min())) & (data.date <= pd.Timestamp(end_date or data.date.max()))]
     fig = go.Figure()
     for label, color in zip(("Bitcoin", "Gold"), ak.get_color_palette(2)):
-        fig.add_trace(go.Scatter(x=data.date, y=data[label], mode="lines", name=label, line=dict(color=color, width=3)))
-    fig = ak.apply_chart_profile(fig, profile=profile, size_preset="3:1", margin_preset="minimal", auto_colors=False)
-    if profile == "standalone":
-        fig.update_layout(title="Bitcoin vs. Gold: Synthetic Performance")
+        fig.add_trace(go.Scatter(x=data.date, y=data[label], mode="lines", name=label, line=dict(color=color)))
+    fig = ak.apply_chart_profile(fig, profile=profile, size_preset="performance", margin_preset="none", auto_colors=False)
+    ak.apply_range_tick_marks(fig, data.date.min(), data.date.max(), period="month")
     ak.attach_chart_metadata(fig, chart_id="reference.performance_line", display_name="Synthetic Bitcoin vs. Gold Performance",
                              requested_start_date=str(start_date or data.date.min().date()), requested_end_date=str(end_date or data.date.max().date()),
                              actual_start_date=str(data.date.min().date()), actual_end_date=str(data.date.max().date()), data_as_of=str(data.date.max().date()),
@@ -32,11 +31,11 @@ def make_figure(profile="deck", start_date=None, end_date=None):
 
 
 def build_figure(start_date=None, end_date=None):
-    return make_figure("deck", start_date, end_date)
+    return make_figure("report", start_date, end_date)
 
 
 def main(output_dir="outputs/production_contract"):
-    return ak.export_chart_bundle(build_figure(), output_dir, "performance_line", formats=("png", "svg", "html", "json"))
+    return ak.export_chart_bundle(build_figure(), output_dir, "performance_line", formats=("svg",))
 
 
 if __name__ == "__main__":

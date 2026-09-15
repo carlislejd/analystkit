@@ -199,3 +199,11 @@ logs/
 
 # Poetry
 poetry.lock
+
+# Local chart proofs, review artifacts, and extracted design handoffs
+/outputs/
+/output/
+/tmp/
+
+# Local uv bootstrap lock (dependency management uses Poetry)
+/uv.lock

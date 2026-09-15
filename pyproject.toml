@@ -4,8 +4,26 @@ version = "0.6.0"
 description = "Bitwise brand theme, chart utilities, report materials, and export helpers."
 authors = ["Josh Carlisle <josh@bitwiseinvestments.com>"]
 readme = "README.md"
+license = "MIT"
+homepage = "https://github.com/carlislejd/analystkit"
+repository = "https://github.com/carlislejd/analystkit"
+keywords = ["plotly", "charts", "visualization", "reports", "agent-skill"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
 packages = [{ include = "analystkit" }]
-include = ["analystkit/fonts/*"]
+include = ["analystkit/fonts/*", "analystkit/_agent_skill/**/*"]
+
+[tool.poetry.scripts]
+analystkit-install-skill = "analystkit.skill_installer:main"
 
 [tool.poetry.dependencies]
 python = "^3.8"
@@ -13,7 +31,7 @@ plotly = ">=6.1.1"
 pandas = "^2.0.0"
 numpy = ">=1.21"
 
-# Static image export (svg, png, pdf, etc.)
+# Governed report chart SVG export
 # Install manually if needed: pip install kaleido
 kaleido = { version = "^1.1.0", optional = true }
 
@@ -29,3 +47,6 @@ all = ["kaleido", "playwright", "pillow"]
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

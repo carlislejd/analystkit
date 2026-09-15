@@ -4,6 +4,10 @@ This is the house style for ad hoc Bitwise reports: the kind of polished,
 client-request, CIO-readout, workflow-audit, or internal research report that
 used to get copied from Simmons or chart generator project folders.
 
+Report color, type, and geometry come from `analystkit/colors.py`,
+`analystkit/typography.py`, and `analystkit/layout.py`; `reports.py` consumes
+those components rather than maintaining a parallel visual system.
+
 ## What the Reviewed Reports Do
 
 The reusable pattern came from Simmons portfolio reports and the latest chart
@@ -21,6 +25,8 @@ Common traits:
   and Items for brand/title text.
 - Keep report charts simple and legible. Native SVG is useful for compact
   report charts; AnalystKit Plotly charts are better for data-dense figures.
+- Use `ak.REPORT_COLORS`, `ak.colors_for()`, and `ak.colors_for_series()` for
+  report chart inks. `ak.REPORT_STYLE_COLORS` is reserved for page-shell CSS.
 - Always render the PDF pages and make or inspect a contact sheet when layout
   matters.
 
@@ -103,11 +109,11 @@ Use Plotly plus `ak.apply_theme()` when:
 
 - the chart is the analytical centerpiece
 - dates or units need precise tick handling
-- there are many series, dual panels, stacked areas, heatmaps, or financial axes
-- the same chart also needs standalone export
+- there are many series, dual panels, stacked areas, vector matrices, or financial axes
+- the same chart also needs an editable SVG asset
 
-When embedding a Plotly static export in a report, save the chart as PNG/SVG
-with AnalystKit, then use `ak.image_panel(path)`.
+When embedding a Plotly static export in a report, export SVG with AnalystKit, then use `ak.image_panel(path)`.
+Use vector rectangles for matrix cells; raster-backed Plotly traces are rejected.
 
 ## Production Workflow
 
@@ -128,8 +134,7 @@ with AnalystKit, then use `ak.image_panel(path)`.
 - Do not overload the cover. Three metadata tiles are the default.
 - Tables should be compact, with mono uppercase headers and right-aligned
   numeric columns.
-- Charts inside reports should have their own small mono title, but do not use
-  large standalone chart titles inside panels.
+- Put chart headings in the document panel. Exported chart SVGs contain no title,
+  source, or visible legend.
 - Render and inspect the output; HTML that looks fine in a browser can still
   overflow when printed to Letter PDF.
-

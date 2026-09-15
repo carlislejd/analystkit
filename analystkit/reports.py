@@ -15,42 +15,38 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
-from .colors import BITWISE_COLORS, COLOR_HIERARCHY
+from .colors import (
+    REPORT_COLORS,
+    REPORT_STYLE_COLORS,
+    SERIES_OPACITY,
+    colors_for,
+)
+from .layout import DRAW_LEGEND, REPORT_CTX, REPORT_LAYOUT, period_band_positions
+from .typography import (
+    CHART_FONT_FAMILY,
+    compute_font_size_pt,
+    CHART_FONT_WEIGHT,
+    CAP_HEIGHT_EM,
+    FONT_FAMILIES,
+    FONT_FALLBACKS,
+    FONT_FILES,
+    FONT_FORMATS,
+    FONT_WEIGHTS,
+    REPORT_CHART_TYPE,
+    REPORT_TYPE_STYLES,
+    baseline_offset,
+    embed_svg_font,
+    feature_settings_for,
+    ink_above_centre,
+    pt_to_px,
+    px_to_pt,
+    resolve_family,
+    svg_text_anchor,
+)
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 FONT_DIR = PACKAGE_ROOT / "fonts"
-
-
-REPORT_COLORS = {
-    "paper": "#ffffff",
-    "page": "#fafafa",
-    "ink": "#6c6b71",
-    "muted": "#8a8990",
-    "rule": "#e5e5e5",
-    "teal": "#006472",
-    "teal_soft": "#62a0ad",
-    "green": "#45b979",
-    "green_soft": "#a7d8b5",
-    "navy": "#1e2028",
-    "soft": "#f7faf8",
-    "positive": "#2e7d32",
-    "negative": "#c62828",
-}
-
-
-REPORT_SERIES_COLORS = [
-    REPORT_COLORS["teal"],
-    REPORT_COLORS["green"],
-    REPORT_COLORS["teal_soft"],
-    "#f2c14e",
-    "#f78154",
-    "#d95d59",
-    "#7b6d8d",
-    "#6c8ead",
-    "#89b6a5",
-    "#c6a15b",
-]
 
 
 def _as_file_uri(path: Path) -> str:
@@ -71,6 +67,33 @@ def _attrs(attrs: Mapping[str, Any]) -> str:
         else:
             pairs.append(f'{key}="{_escape(value)}"')
     return (" " + " ".join(pairs)) if pairs else ""
+
+
+def _font_style(family: str, size_pt: float) -> str:
+    """Inline CSS for a resolved family, including its OpenType features."""
+    settings = feature_settings_for(family).replace('"', "'")
+    feature = f";font-feature-settings:{settings}" if settings else ""
+    return (
+        f"font-family:{family};font-size:{size_pt}pt;"
+        f"font-weight:{CHART_FONT_WEIGHT}{feature}"
+    )
+
+
+def _svg_open(width: int, height: int, title: str) -> str:
+    """Open a report-native vector chart under the external-legend contract."""
+    if DRAW_LEGEND:
+        raise ValueError("Report-native SVG helpers require an external document legend.")
+    aria = f' aria-label="{_escape(title)}"' if title else ""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{px_to_pt(width):g}pt" '
+        f'height="{px_to_pt(height):g}pt" viewBox="0 0 {width:g} {height:g}" role="img"{aria}>'
+    )
+
+
+def _finish_svg(pieces: Sequence[str]) -> str:
+    """Close a native chart and embed the complete editable Mono Book face."""
+    pieces.append("</svg>")
+    return embed_svg_font("".join(pieces), font_path=FONT_DIR / "PPNeueMontrealMono-Book.ttf")
 
 
 @dataclass
@@ -208,28 +231,35 @@ class ReportDocument:
 def report_css() -> str:
     """Return the canonical Bitwise report stylesheet."""
 
-    font_book = _as_file_uri(FONT_DIR / "PPNeueMontreal-Book.otf")
-    font_mono = _as_file_uri(FONT_DIR / "PPNeueMontrealMono-Variable.ttf")
-    font_items = _as_file_uri(FONT_DIR / "Items-Regular.otf")
-    c = REPORT_COLORS
+    font_book = _as_file_uri(FONT_DIR / FONT_FILES["book"])
+    font_mono = _as_file_uri(FONT_DIR / FONT_FILES["mono"])
+    font_items = _as_file_uri(FONT_DIR / FONT_FILES["title"])
+    font_book_family = FONT_FAMILIES["sans"]
+    font_mono_family = FONT_FAMILIES["mono"]
+    font_items_family = FONT_FAMILIES["title"]
+    mono_features = feature_settings_for(font_mono_family)
+    c = REPORT_STYLE_COLORS
+    t = REPORT_TYPE_STYLES
+    l = REPORT_LAYOUT
+    regular_weight = FONT_WEIGHTS["regular"]
     return f"""
-    @font-face {{ font-family: 'PP Neue Montreal'; src: url('{font_book}') format('opentype'); font-weight: 400; }}
-    @font-face {{ font-family: 'PP Neue Montreal Mono'; src: url('{font_mono}') format('truetype'); font-weight: 400; }}
-    @font-face {{ font-family: 'Items'; src: url('{font_items}') format('opentype'); font-weight: 400; }}
+    @font-face {{ font-family: '{font_book_family}'; src: url('{font_book}') format('{FONT_FORMATS['book']}'); font-weight: {regular_weight}; }}
+    @font-face {{ font-family: '{font_mono_family}'; src: url('{font_mono}') format('{FONT_FORMATS['mono']}'); font-weight: {regular_weight}; }}
+    @font-face {{ font-family: '{font_items_family}'; src: url('{font_items}') format('{FONT_FORMATS['title']}'); font-weight: {regular_weight}; }}
     * {{ box-sizing: border-box; }}
     body {{
       margin: 0;
       background: {c['page']};
       color: {c['ink']};
-      font-family: 'PP Neue Montreal', Arial, sans-serif;
+      font-family: '{font_book_family}', {FONT_FALLBACKS['sans']};
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }}
-    @page {{ size: Letter; margin: 0; }}
+    @page {{ size: {l['page']['format']}; margin: 0; }}
     .page {{
-      width: 8.5in;
-      height: 11in;
-      padding: 0.46in 0.54in 0.74in;
+      width: {l['page']['width']};
+      height: {l['page']['height']};
+      padding: {l['page']['padding']};
       background: {c['paper']};
       position: relative;
       overflow: hidden;
@@ -238,67 +268,68 @@ def report_css() -> str:
     .page:last-child {{ break-after: auto; }}
     .cover {{
       background: {c['navy']};
-      color: #fff;
+      color: {c['paper']};
       display: flex;
       flex-direction: column;
-      padding: 0.52in 0.64in;
+      padding: {l['cover']['padding']};
     }}
     .brand {{
-      font-family: 'Items', Georgia, serif;
-      font-size: 25px;
+      font-family: '{font_items_family}', {FONT_FALLBACKS['title']};
+      font-size: {t['brand']['size']}px;
       color: inherit;
-      letter-spacing: 0;
+      letter-spacing: {t['brand']['letter_spacing']}px;
     }}
-    .cover-main {{ margin-top: 1.0in; max-width: 6.4in; }}
+    .cover-main {{ margin-top: {l['cover_main']['margin_top']}; max-width: {l['cover_main']['max_width']}; }}
     .eyebrow, .page-kicker, .metric-label, th {{
-      font-family: 'PP Neue Montreal Mono', monospace;
+      font-family: '{font_mono_family}', {FONT_FALLBACKS['mono']};
+      font-feature-settings: {mono_features};
       text-transform: uppercase;
-      letter-spacing: 1.2px;
+      letter-spacing: {t['eyebrow']['letter_spacing']}px;
     }}
-    .eyebrow {{ font-size: 9px; color: {c['teal_soft']}; margin-bottom: 14px; }}
-    h1, h2, h3 {{ margin: 0; font-weight: 400; color: inherit; }}
-    h1 {{ font-family: 'Items', Georgia, serif; font-size: 57px; line-height: 0.98; }}
-    .cover-subtitle {{ margin-top: 22px; font-size: 18px; line-height: 1.45; color: #cdd1da; max-width: 6.1in; }}
-    .cover-meta {{ margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid rgba(255,255,255,0.10); border-bottom: 1px solid rgba(255,255,255,0.10); }}
-    .cover-meta div {{ padding: 18px 16px; border-right: 1px solid rgba(255,255,255,0.08); min-height: 72px; }}
+    .eyebrow {{ font-size: {t['eyebrow']['size']}px; color: {c['teal_soft']}; margin-bottom: {l['eyebrow']['margin_bottom']}px; }}
+    h1, h2, h3 {{ margin: 0; font-weight: {regular_weight}; color: inherit; }}
+    h1 {{ font-family: '{font_items_family}', {FONT_FALLBACKS['title']}; font-size: {t['cover_title']['size']}px; line-height: {t['cover_title']['line_height']}; }}
+    .cover-subtitle {{ margin-top: {l['cover_subtitle']['margin_top']}px; font-size: {t['cover_subtitle']['size']}px; line-height: {t['cover_subtitle']['line_height']}; color: {c['cover_subtitle']}; max-width: {l['cover_subtitle']['max_width']}; }}
+    .cover-meta {{ margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid {c['cover_rule']}; border-bottom: 1px solid {c['cover_rule']}; }}
+    .cover-meta div {{ padding: {l['cover_meta_cell']['padding']}; border-right: 1px solid {c['cover_divider']}; min-height: {l['cover_meta_cell']['min_height']}px; }}
     .cover-meta div:last-child {{ border-right: 0; }}
-    .cover-meta span {{ display: block; font-family: 'PP Neue Montreal Mono', monospace; font-size: 8px; letter-spacing: 1.1px; text-transform: uppercase; color: #87909d; margin-bottom: 7px; }}
-    .cover-meta strong {{ font-size: 15px; font-weight: 400; color: #e7e9ed; }}
-    .cover-note {{ color: #9299a5; font-size: 9px; line-height: 1.5; margin-top: 18px; max-width: 6.8in; }}
-    .page-header {{ display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid {c['rule']}; padding-bottom: 13px; margin-bottom: 20px; }}
-    .page-kicker {{ font-size: 8px; color: {c['muted']}; }}
-    .section-title {{ font-family: 'Items', Georgia, serif; font-size: 33px; color: {c['ink']}; line-height: 1.06; margin-bottom: 11px; }}
-    .section-intro {{ font-size: 13.5px; line-height: 1.48; color: {c['ink']}; max-width: 7.0in; margin: 0 0 16px; }}
-    .metric-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0 16px; }}
-    .metric-card, .panel, .chart-panel, .image-panel {{ border: 1px solid {c['rule']}; border-radius: 8px; background: #fff; }}
-    .metric-card {{ padding: 14px 13px; min-height: 88px; }}
-    .metric-label {{ font-size: 8px; color: {c['muted']}; margin-bottom: 9px; }}
-    .metric-value {{ font-size: 25px; color: {c['teal']}; line-height: 1; }}
+    .cover-meta span {{ display: block; font-family: '{font_mono_family}', {FONT_FALLBACKS['mono']}; font-feature-settings: {mono_features}; font-size: {t['cover_meta_label']['size']}px; letter-spacing: {t['cover_meta_label']['letter_spacing']}px; text-transform: uppercase; color: {c['cover_meta_label']}; margin-bottom: {l['cover_meta_label']['margin_bottom']}px; }}
+    .cover-meta strong {{ font-size: {t['cover_meta_value']['size']}px; font-weight: {regular_weight}; color: {c['cover_meta_value']}; }}
+    .cover-note {{ color: {c['cover_note']}; font-size: {t['cover_note']['size']}px; line-height: {t['cover_note']['line_height']}; margin-top: {l['cover_note']['margin_top']}px; max-width: {l['cover_note']['max_width']}; }}
+    .page-header {{ display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid {c['rule']}; padding-bottom: {l['page_header']['padding_bottom']}px; margin-bottom: {l['page_header']['margin_bottom']}px; }}
+    .page-kicker {{ font-size: {t['page_kicker']['size']}px; color: {c['muted']}; }}
+    .section-title {{ font-family: '{font_items_family}', {FONT_FALLBACKS['title']}; font-size: {t['section_title']['size']}px; color: {c['ink']}; line-height: {t['section_title']['line_height']}; margin-bottom: {l['section_title']['margin_bottom']}px; }}
+    .section-intro {{ font-size: {t['section_intro']['size']}px; line-height: {t['section_intro']['line_height']}; color: {c['ink']}; max-width: {l['section_intro']['max_width']}; margin: 0 0 {l['section_intro']['margin_bottom']}px; }}
+    .metric-grid {{ display: grid; grid-template-columns: repeat({l['metric_grid']['columns']}, 1fr); gap: {l['metric_grid']['gap']}px; margin: {l['metric_grid']['margin']}; }}
+    .metric-card, .panel, .chart-panel, .image-panel {{ border: {l['surface']['border_width']}px solid {c['rule']}; border-radius: {l['surface']['border_radius']}px; background: {c['paper']}; }}
+    .metric-card {{ padding: {l['metric_card']['padding']}; min-height: {l['metric_card']['min_height']}px; }}
+    .metric-label {{ font-size: {t['metric_label']['size']}px; color: {c['muted']}; margin-bottom: {l['metric_label']['margin_bottom']}px; }}
+    .metric-value {{ font-size: {t['metric_value']['size']}px; color: {c['teal']}; line-height: {t['metric_value']['line_height']}; }}
     .metric-card--positive .metric-value {{ color: {c['positive']}; }}
     .metric-card--negative .metric-value {{ color: {c['negative']}; }}
-    .metric-note {{ margin-top: 8px; color: {c['muted']}; font-size: 10px; line-height: 1.35; }}
-    .panel {{ padding: 16px 17px; margin-top: 12px; }}
-    .panel h3 {{ font-family: 'PP Neue Montreal Mono', monospace; font-size: 8px; letter-spacing: 1.1px; text-transform: uppercase; color: {c['teal']}; margin-bottom: 9px; }}
-    .panel p, li {{ font-size: 12px; line-height: 1.48; color: {c['ink']}; }}
-    ul {{ margin: 0; padding-left: 18px; }}
-    li + li {{ margin-top: 7px; }}
-    .two-col {{ display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 13px; }}
-    .chart-panel {{ padding: 12px 14px 8px; min-height: 3.05in; overflow: hidden; }}
-    .chart-panel.compact {{ min-height: 2.72in; }}
-    .chart-panel.tall {{ min-height: 3.58in; }}
-    .image-panel {{ overflow: hidden; display: flex; align-items: center; justify-content: center; background: #f3f4f4; }}
+    .metric-note {{ margin-top: {l['metric_note']['margin_top']}px; color: {c['muted']}; font-size: {t['metric_note']['size']}px; line-height: {t['metric_note']['line_height']}; }}
+    .panel {{ padding: {l['panel']['padding']}; margin-top: {l['panel']['margin_top']}px; }}
+    .panel h3 {{ font-family: '{font_mono_family}', {FONT_FALLBACKS['mono']}; font-feature-settings: {mono_features}; font-size: {t['panel_title']['size']}px; letter-spacing: {t['panel_title']['letter_spacing']}px; text-transform: uppercase; color: {c['teal']}; margin-bottom: {l['panel_title']['margin_bottom']}px; }}
+    .panel p, li {{ font-size: {t['body']['size']}px; line-height: {t['body']['line_height']}; color: {c['ink']}; }}
+    ul {{ margin: 0; padding-left: {l['list']['padding_left']}px; }}
+    li + li {{ margin-top: {l['list']['item_gap']}px; }}
+    .two-col {{ display: grid; grid-template-columns: 1fr 1fr; gap: {l['two_column']['gap']}px; margin-top: {l['two_column']['margin_top']}px; }}
+    .chart-panel {{ padding: {l['chart_panel']['padding']}; min-height: {l['chart_panel']['min_height']}; overflow: hidden; }}
+    .chart-panel.compact {{ min-height: {l['chart_panel_compact']['min_height']}; }}
+    .chart-panel.tall {{ min-height: {l['chart_panel_tall']['min_height']}; }}
+    .image-panel {{ overflow: hidden; display: flex; align-items: center; justify-content: center; background: {c['image_panel']}; }}
     .image-panel img {{ width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }}
     svg {{ width: 100%; height: 100%; display: block; }}
-    .chart-title {{ font-family: 'PP Neue Montreal Mono', monospace; font-size: 12px; fill: {c['teal']}; text-transform: uppercase; letter-spacing: 1px; }}
-    .axis {{ font-size: 10px; fill: {c['muted']}; }}
-    .label {{ font-size: 10.5px; fill: {c['ink']}; }}
-    .legend {{ font-size: 9px; fill: {c['muted']}; }}
-    table {{ width: 100%; border-collapse: collapse; font-size: 10.2px; }}
-    th {{ background: {c['soft']}; color: {c['teal']}; font-size: 7.5px; text-align: left; padding: 8px; border-top: 1px solid {c['rule']}; border-bottom: 1px solid {c['rule']}; }}
-    td {{ padding: 8px; border-bottom: 1px solid {c['rule']}; vertical-align: top; line-height: 1.3; }}
+    .chart-title {{ font-family: '{font_book_family}', {FONT_FALLBACKS['sans']}; font-size: {REPORT_CHART_TYPE['chart_title']['size']}pt; font-weight: {REPORT_CHART_TYPE['chart_title']['weight']}; fill: {c['teal']}; text-transform: uppercase; letter-spacing: {REPORT_CHART_TYPE['chart_title']['letter_spacing']}px; }}
+    .axis {{ font-size: {REPORT_CHART_TYPE['axis']['size']}pt; fill: {c['muted']}; }}
+    .label {{ font-family: '{font_mono_family}', {FONT_FALLBACKS['mono']}; font-feature-settings: {mono_features}; font-size: {REPORT_CHART_TYPE['data_label']['size']}pt; font-weight: {REPORT_CHART_TYPE['data_label']['weight']}; fill: {c['ink']}; }}
+    .legend {{ font-size: {REPORT_CHART_TYPE['legend']['size']}pt; font-weight: {REPORT_CHART_TYPE['legend']['weight']}; fill: {c['muted']}; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: {t['table']['size']}px; }}
+    th {{ background: {c['soft']}; color: {c['teal']}; font-size: {t['table_header']['size']}px; text-align: left; padding: {l['table_cell']['padding']}px; border-top: 1px solid {c['rule']}; border-bottom: 1px solid {c['rule']}; }}
+    td {{ padding: {l['table_cell']['padding']}px; border-bottom: 1px solid {c['rule']}; vertical-align: top; line-height: {t['table_cell']['line_height']}; }}
     td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
-    .method-note {{ border-left: 4px solid {c['green']}; background: {c['soft']}; padding: 8px 13px; margin-top: 10px; font-size: 9.8px; line-height: 1.32; }}
-    .footer {{ position: absolute; bottom: 0.25in; left: 0.54in; right: 0.54in; display: flex; justify-content: space-between; font-family: 'PP Neue Montreal Mono', monospace; color: #b1b1b6; font-size: 8px; letter-spacing: 0.6px; border-top: 1px solid {c['rule']}; padding-top: 8px; text-transform: uppercase; }}
+    .method-note {{ border-left: {l['method_note']['border_width']}px solid {c['green']}; background: {c['soft']}; padding: {l['method_note']['padding']}; margin-top: {l['method_note']['margin_top']}px; font-size: {t['method_note']['size']}px; line-height: {t['method_note']['line_height']}; }}
+    .footer {{ position: absolute; bottom: {l['footer']['bottom']}; left: {l['footer']['left']}; right: {l['footer']['right']}; display: flex; justify-content: space-between; font-family: '{font_mono_family}', {FONT_FALLBACKS['mono']}; font-feature-settings: {mono_features}; color: {c['footer']}; font-size: {t['footer']['size']}px; letter-spacing: {t['footer']['letter_spacing']}px; border-top: 1px solid {c['rule']}; padding-top: {l['footer']['padding_top']}px; text-transform: uppercase; }}
     """
 
 
@@ -368,7 +399,10 @@ def html_table(
 
 
 def chart_panel(svg_or_html: str, *, compact: bool = False, tall: bool = False, class_name: str = "") -> str:
-    """Wrap trusted SVG/HTML chart markup in the standard chart panel."""
+    """Wrap trusted SVG chart markup in the standard report chart panel."""
+
+    if not str(svg_or_html).lstrip().startswith("<svg"):
+        raise ValueError("Report chart panels require inline SVG markup.")
 
     classes = ["chart-panel"]
     if compact:
@@ -380,9 +414,11 @@ def chart_panel(svg_or_html: str, *, compact: bool = False, tall: bool = False, 
     return f'<div class="{" ".join(classes)}">{svg_or_html}</div>'
 
 
-def image_panel(path: Union[str, Path], *, alt: str = "", height: str = "3.6in") -> str:
+def image_panel(path: Union[str, Path], *, alt: str = "", height: Optional[str] = None) -> str:
     """Render a local image inside a report panel."""
 
+    if height is None:
+        height = REPORT_LAYOUT["image_panel"]["default_height"]
     uri = _as_file_uri(Path(path))
     return (
         f'<div class="image-panel" style="height:{_escape(height)}">'
@@ -390,9 +426,11 @@ def image_panel(path: Union[str, Path], *, alt: str = "", height: str = "3.6in")
     )
 
 
-def nice_axis(max_value: float, steps: int = 5) -> Tuple[float, List[float]]:
+def nice_axis(max_value: float, steps: Optional[int] = None) -> Tuple[float, List[float]]:
     """Return a clean y-axis top and tick list for SVG helpers."""
 
+    if steps is None:
+        steps = REPORT_LAYOUT["line_chart_svg"]["axis_steps"]
     if max_value <= 0:
         return 1.0, [0.0, 1.0]
     raw = max_value / steps
@@ -407,43 +445,58 @@ def line_chart_svg(
     *,
     x: str,
     y: str,
-    title: str,
-    width: int = 760,
-    height: int = 280,
-    color: str = REPORT_COLORS["teal"],
+    title: str = "",
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+    color: str = REPORT_COLORS["green"],
 ) -> str:
     """Create a compact report-native SVG line chart."""
 
-    left, right, top, bottom = 52, 24, 32, 42
+    geometry = REPORT_LAYOUT["line_chart_svg"]
+    width = geometry["default_width"] if width is None else width
+    height = geometry["default_height"] if height is None else height
+    font_size_pt = compute_font_size_pt(width, height)
+    left, right, top, bottom = (
+        geometry["left"], geometry["right"], geometry["top"], geometry["bottom"]
+    )
+    top = max(top, ink_above_centre(font_size_pt))
     plot_w = width - left - right
     plot_h = height - top - bottom
     values = [float(row[y]) for row in rows]
-    ymax, ticks = nice_axis(max(values), 4)
+    ymax, ticks = nice_axis(max(values, default=0), geometry["axis_steps"])
+    _, period_centres = period_band_positions(
+        len(rows), {"gutter": left, "data_width": plot_w}
+    )
 
     def x_for(idx: int) -> float:
-        return left + (idx / max(1, len(rows) - 1)) * plot_w
+        return period_centres[idx]
 
     def y_for(value: float) -> float:
         return top + (1 - value / ymax) * plot_h
 
     points = [(x_for(i), y_for(v)) for i, v in enumerate(values)]
     path = " ".join(f"{'M' if i == 0 else 'L'} {px:.1f} {py:.1f}" for i, (px, py) in enumerate(points))
-    pieces = [
-        f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{_escape(title)}">',
-        f'<text x="{left}" y="20" class="chart-title">{_escape(title)}</text>',
-    ]
+    pieces = [_svg_open(width, height, title)]
     for tick in ticks:
         ty = y_for(tick)
-        pieces.append(f'<line x1="{left}" y1="{ty:.1f}" x2="{width-right}" y2="{ty:.1f}" stroke="{REPORT_COLORS["rule"]}"/>')
-        pieces.append(f'<text x="{left-10}" y="{ty+4:.1f}" text-anchor="end" class="axis">{tick:g}</text>')
-    pieces.append(f'<path d="{path}" fill="none" stroke="{color}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>')
+        pieces.append(f'<line x1="{left}" y1="{ty:.1f}" x2="{width-right}" y2="{ty:.1f}" stroke="{REPORT_STYLE_COLORS["rule"]}"/>')
+        tick_text = f"{tick:g}"
+        tick_family = resolve_family(tick_text, context="report")
+        tick_baseline = ty + baseline_offset(pt_to_px(font_size_pt))
+        pieces.append(f'<text x="{left-geometry["tick_label_offset"]}" y="{tick_baseline:.1f}" text-anchor="{svg_text_anchor("axis_y")}" class="axis" style="{_font_style(tick_family, font_size_pt)}">{tick_text}</text>')
+    pieces.append(f'<path d="{path}" fill="none" stroke="{color}" stroke-opacity="{SERIES_OPACITY}" stroke-width="{geometry["stroke_width"]}" stroke-linecap="{geometry["stroke_linecap"]}" stroke-linejoin="{geometry["stroke_linejoin"]}"/>')
     for px, py in points:
-        pieces.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.2" fill="{color}"/>')
+        pieces.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{geometry["point_radius"]}" fill="{color}" fill-opacity="{SERIES_OPACITY}"/>')
     for i, row in enumerate(rows):
-        if i % 2 == 0 or i in {0, len(rows) - 1}:
-            pieces.append(f'<text x="{x_for(i):.1f}" y="{height-18}" text-anchor="middle" class="axis">{_escape(row[x])}</text>')
-    pieces.append("</svg>")
-    return "".join(pieces)
+        if i in {0, len(rows) - 1}:
+            label_text = str(row[x])
+            label_family = resolve_family(label_text, context="report")
+            label_baseline = (
+                top + plot_h + geometry["x_label_bottom_offset"]
+                + CAP_HEIGHT_EM * pt_to_px(font_size_pt)
+            )
+            pieces.append(f'<text x="{x_for(i):.1f}" y="{label_baseline:.1f}" text-anchor="{svg_text_anchor("axis_x")}" class="axis" style="{_font_style(label_family, font_size_pt)}">{_escape(label_text)}</text>')
+    return _finish_svg(pieces)
 
 
 def horizontal_bar_svg(
@@ -451,45 +504,51 @@ def horizontal_bar_svg(
     *,
     label: str,
     value: str,
-    title: str,
-    width: int = 760,
-    height: int = 300,
-    limit: int = 10,
+    title: str = "",
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+    limit: Optional[int] = None,
     colors: Optional[Sequence[str]] = None,
 ) -> str:
     """Create a compact report-native horizontal bar SVG."""
 
+    geometry = REPORT_LAYOUT["bar_chart_svg"]
+    width = geometry["default_width"] if width is None else width
+    height = geometry["default_height"] if height is None else height
+    font_size_pt = compute_font_size_pt(width, height)
+    limit = geometry["default_limit"] if limit is None else limit
     chart_rows = list(rows)[:limit]
-    left, right, top, bottom = 220, 58, 34, 24
+    left, right, top, bottom = (
+        geometry["left"], geometry["right"], geometry["top"], geometry["bottom"]
+    )
     plot_w = width - left - right
     row_h = (height - top - bottom) / max(1, len(chart_rows))
     max_value = max(float(row[value]) for row in chart_rows) if chart_rows else 1
-    palette = list(colors or REPORT_SERIES_COLORS or COLOR_HIERARCHY.get(len(chart_rows), BITWISE_COLORS))
-    pieces = [
-        f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{_escape(title)}">',
-        f'<text x="0" y="20" class="chart-title">{_escape(title)}</text>',
-    ]
+    palette = list(colors) if colors is not None else colors_for(1)
+    if not palette:
+        raise ValueError("Horizontal bar charts require at least one color.")
+    pieces = [_svg_open(width, height, title)]
     for i, row in enumerate(chart_rows):
         raw_value = float(row[value])
         row_y = top + i * row_h
         bar_w = (raw_value / max_value) * plot_w if max_value else 0
         color = palette[i % len(palette)]
         label_text = str(row[label])
-        if len(label_text) > 34:
-            label_text = label_text[:31] + "..."
-        pieces.append(f'<text x="{left-12}" y="{row_y + row_h * 0.62:.1f}" text-anchor="end" class="axis">{_escape(label_text)}</text>')
-        pieces.append(f'<rect x="{left}" y="{row_y + row_h * 0.22:.1f}" width="{bar_w:.1f}" height="{row_h * 0.48:.1f}" rx="4" fill="{color}"/>')
-        pieces.append(f'<text x="{left + bar_w + 8:.1f}" y="{row_y + row_h * 0.62:.1f}" class="label">{raw_value:g}</text>')
-    pieces.append("</svg>")
-    return "".join(pieces)
+        label_family = resolve_family(label_text, context="report")
+        row_centre = row_y + row_h / 2
+        baseline = row_centre + baseline_offset(pt_to_px(font_size_pt))
+        pieces.append(f'<text x="{left-geometry["label_offset"]}" y="{baseline:.1f}" text-anchor="{svg_text_anchor("axis_y")}" class="axis" style="{_font_style(label_family, font_size_pt)}">{_escape(label_text)}</text>')
+        pieces.append(f'<rect x="{left}" y="{row_y + row_h * geometry["bar_top_fraction"]:.1f}" width="{bar_w:.1f}" height="{row_h * geometry["bar_height_fraction"]:.1f}" rx="{geometry["bar_radius"]}" fill="{color}" fill-opacity="{SERIES_OPACITY}"/>')
+        pieces.append(f'<text x="{left + bar_w + geometry["value_offset"]:.1f}" y="{baseline:.1f}" class="label" style="{_font_style(CHART_FONT_FAMILY, font_size_pt)}">{raw_value:g}</text>')
+    return _finish_svg(pieces)
 
 
 def export_report_pdf(
     html_path: Union[str, Path],
     pdf_path: Union[str, Path],
     *,
-    viewport_width: int = 816,
-    viewport_height: int = 1056,
+    viewport_width: Optional[int] = None,
+    viewport_height: Optional[int] = None,
 ) -> Path:
     """Export report HTML to PDF with Playwright.
 
@@ -502,19 +561,29 @@ def export_report_pdf(
     except ImportError as exc:
         raise RuntimeError("PDF export requires Playwright: pip install playwright && playwright install chromium") from exc
 
+    export_layout = REPORT_LAYOUT["pdf_export"]
+    viewport_width = export_layout["viewport_width"] if viewport_width is None else viewport_width
+    viewport_height = export_layout["viewport_height"] if viewport_height is None else viewport_height
     html_file = Path(html_path)
     output = Path(pdf_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        page = browser.new_page(viewport={"width": viewport_width, "height": viewport_height}, device_scale_factor=1)
-        page.goto(html_file.resolve().as_uri(), wait_until="load", timeout=20000)
+        page = browser.new_page(
+            viewport={"width": viewport_width, "height": viewport_height},
+            device_scale_factor=export_layout["device_scale_factor"],
+        )
+        page.goto(
+            html_file.resolve().as_uri(),
+            wait_until="load",
+            timeout=export_layout["navigation_timeout_ms"],
+        )
         page.emulate_media(media="print")
         page.pdf(
             path=str(output),
-            format="Letter",
-            print_background=True,
-            margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+            format=export_layout["page_format"],
+            print_background=export_layout["print_background"],
+            margin=export_layout["margin"],
         )
         browser.close()
     return output
@@ -525,10 +594,12 @@ def render_pdf_pages(
     output_prefix: Union[str, Path],
     *,
     pdftoppm: str = "pdftoppm",
-    resolution: int = 130,
+    resolution: Optional[int] = None,
 ) -> List[Path]:
     """Render PDF pages to PNG files for visual QA."""
 
+    if resolution is None:
+        resolution = REPORT_LAYOUT["pdf_render"]["resolution"]
     prefix = Path(output_prefix)
     prefix.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
@@ -542,8 +613,8 @@ def make_contact_sheet(
     pages: Sequence[Union[str, Path]],
     output_path: Union[str, Path],
     *,
-    thumb_size: Tuple[int, int] = (260, 340),
-    columns: int = 3,
+    thumb_size: Optional[Tuple[int, int]] = None,
+    columns: Optional[int] = None,
 ) -> Path:
     """Create a contact sheet from rendered report pages."""
 
@@ -552,6 +623,9 @@ def make_contact_sheet(
     except ImportError as exc:
         raise RuntimeError("Contact-sheet generation requires Pillow: pip install pillow") from exc
 
+    sheet_layout = REPORT_LAYOUT["contact_sheet"]
+    thumb_size = sheet_layout["thumb_size"] if thumb_size is None else thumb_size
+    columns = sheet_layout["columns"] if columns is None else columns
     images = []
     for page_path in pages:
         image = Image.open(page_path).convert("RGB")
@@ -561,13 +635,21 @@ def make_contact_sheet(
         raise ValueError("No page images supplied for contact sheet.")
 
     rows = math.ceil(len(images) / columns)
-    sheet = Image.new("RGB", (columns * 300, rows * 380), "white")
+    sheet = Image.new(
+        "RGB",
+        (columns * sheet_layout["cell_width"], rows * sheet_layout["cell_height"]),
+        REPORT_STYLE_COLORS["contact_sheet_background"],
+    )
     draw = ImageDraw.Draw(sheet)
     for idx, image in enumerate(images):
-        x = (idx % columns) * 300 + 20
-        y = (idx // columns) * 380 + 20
+        x = (idx % columns) * sheet_layout["cell_width"] + sheet_layout["inset"]
+        y = (idx // columns) * sheet_layout["cell_height"] + sheet_layout["inset"]
         sheet.paste(image, (x, y))
-        draw.text((x, y + image.height + 8), f"Page {idx + 1}", fill=(80, 80, 80))
+        draw.text(
+            (x, y + image.height + sheet_layout["caption_gap"]),
+            f"Page {idx + 1}",
+            fill=REPORT_STYLE_COLORS["contact_sheet_caption"],
+        )
 
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,4 @@
+interface:
+  display_name: "AnalystKit"
+  short_description: "Build polished Bitwise charts and reports"
+  default_prompt: "Use $analystkit to build and verify a polished chart from my data."

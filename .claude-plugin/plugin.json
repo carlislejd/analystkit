@@ -1,0 +1,15 @@
+{
+  "name": "analystkit",
+  "version": "0.6.0",
+  "description": "Create and export polished Bitwise-styled charts and reports with AnalystKit.",
+  "author": {
+    "name": "Josh Carlisle",
+    "email": "josh@bitwiseinvestments.com",
+    "url": "https://github.com/carlislejd"
+  },
+  "homepage": "https://github.com/carlislejd/analystkit",
+  "repository": "https://github.com/carlislejd/analystkit",
+  "license": "MIT",
+  "keywords": ["plotly", "charts", "visualization", "reports"]
+}
+

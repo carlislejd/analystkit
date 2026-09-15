@@ -1,11 +1,12 @@
-"""Style guide constants and dynamic scaling for charts and visualizations.
+"""Canonical color component for AnalystKit charts and reports.
 
 Colour follows the DS – Charts rules (Audrey, 25 Aug 2026).
 Authority: ~/Claude/AudreyVault/DS-Charts-Rules.md
 Sibling implementation: ~/Claude/report-chart-builder/index.template.html (`ROLES`, `SEQ`).
+
+Typography lives in ``typography.py`` and geometry lives in ``layout.py``.
 """
 
-import math
 import re
 
 # ─────────────────────────────────────────────
@@ -36,20 +37,23 @@ REPORT_COLORS = {
     'grey-light':   '#B7B6B9',  # provisional
     'grey-dark':    '#24272E',  # provisional
     'black':        '#111921',
-    'bitwise':      '#111921',  # semantic role, see bitwise_color_for()
+    'bitwise':      '#111921',  # semantic role, see colors_for_series()
 }
 
 # The full ramp in palette order. Families enter Green, Teal, Purple, Aqua, then the
 # neutrals; within a family, dark before light. This is the 10+ series sequence and
 # the canonical reading order of the palette — it excludes grey-dark (short sequences
 # only) and black (the Bitwise role, which takes no palette slot).
+#
+# Address a colour by ROLE, never by position: REPORT_COLORS['green'], or colors_for(n)
+# for a whole sequence. The old positional BITWISE_COLORS list was removed on
+# 14 Sep 2026 — an index meant whatever the ramp order happened to be that week, so
+# BITWISE_COLORS[4] silently changed colour when the ramp was corrected.
 PALETTE_ORDER = [
     'green', 'green-light', 'teal-dark', 'teal-light',
     'purple-dark', 'purple-light', 'aqua', 'aqua-light',
     'grey', 'grey-light',
 ]
-
-BITWISE_COLORS = [REPORT_COLORS[role] for role in PALETTE_ORDER]
 
 # Series colour is assigned by LEGEND COUNT, never picked freely. Two regimes that do
 # not overlap: one to nine run the short sequences, which always end on a grey so no
@@ -103,10 +107,6 @@ def colors_for(n: int) -> list:
     return [REPORT_COLORS[role] for role in sequence_for(n)]
 
 
-# Prebuilt hex sequences by legend count, for callers that want a lookup rather than
-# a call. Generated from sequence_for() so the two can never drift apart.
-COLOR_HIERARCHY = {n: colors_for(n) for n in range(1, 13)}
-
 # ─────────────────────────────────────────────
 # The Bitwise product line
 # ─────────────────────────────────────────────
@@ -146,11 +146,6 @@ def colors_for_series(names) -> list:
             k += 1
     return out
 
-
-# Legend rows for the Bitwise line are bold — name and value both. Every other row
-# stays regular. Hand-applying this is how it ends up half-applied across a report.
-BITWISE_LEGEND_WEIGHT = 'bold'
-DEFAULT_LEGEND_WEIGHT = 'normal'
 
 # ─────────────────────────────────────────────
 # Highlight one bar
@@ -215,198 +210,94 @@ SEMANTIC_COLORS = {
     'negative': '#F05B72',
 }
 
+# Structural colors are named separately because a gridline and an axis baseline
+# have different visual jobs. ``CHART_COLORS`` retains its legacy keys as aliases
+# so existing recipes continue to work while resolving to these canonical roles.
+STRUCTURE_COLORS = {
+    'gridline': '#E3E3E4',
+    'axis': '#C8C9CB',
+}
+
 CHART_COLORS = {
     'background': '#ffffff',
-    # NOTE: the DS – Charts rules put the axis at #C8C9CB and the gridline at #E3E3E4,
-    # both deliberately neutral rather than off the blue-cast Slate ramp, with body
-    # ink at #111921. The values below predate that and are left as-is by request —
-    # this pass was scoped to the palette and the legend sequences only.
-    'grid': '#e6e6e6',
-    'grid_dark': '#C1C8CD',
-    'text': '#1B252A',
+    'grid': STRUCTURE_COLORS['gridline'],
+    'grid_dark': STRUCTURE_COLORS['axis'],
+    'text': REPORT_COLORS['black'],
+    'label': REPORT_COLORS['grey'],
 }
 
-# ─────────────────────────────────────────────
-# Font families
-# ─────────────────────────────────────────────
-
-FONT_FAMILIES = {
-    'primary': 'PPNeueMontreal-Book',
-    'axis': 'PPNeueMontrealMono-Variable',
-    'title': 'Items-Regular',
+# Continuous scales are colors too. Governed charts use these explicit stops
+# instead of Plotly's external named palettes.
+COLOR_SCALES = {
+    "correlation": [
+        [0.0, SEMANTIC_COLORS["negative"]],
+        [0.5, CHART_COLORS["background"]],
+        [1.0, REPORT_COLORS["green"]],
+    ],
 }
 
-# ─────────────────────────────────────────────
-# Base font sizes (at reference dimensions 1200x800)
-# ─────────────────────────────────────────────
-
-# These are the "ideal" sizes at the reference resolution.
-# Use compute_font_sizes() to get scaled sizes for other dimensions.
-_BASE_FONT_SIZES = {
-    'title': 25,
-    'axis': 25,
-    'legend': 25,
-    'annotation': 25,
+# Report-shell roles are colors too. Keeping them here prevents the HTML/PDF
+# report layer from becoming a second palette authority.
+REPORT_STYLE_COLORS = {
+    "paper": CHART_COLORS["background"],
+    "page": "#FAFAFA",
+    "ink": REPORT_COLORS["grey"],
+    "muted": "#8A8990",
+    "rule": "#E5E5E5",
+    "teal": REPORT_COLORS["teal-dark"],
+    "teal_soft": REPORT_COLORS["teal-light"],
+    "green": REPORT_COLORS["green"],
+    "green_soft": REPORT_COLORS["green-light"],
+    "navy": REPORT_COLORS["black"],
+    "soft": "#F7FAF8",
+    "positive": REPORT_COLORS["green"],
+    "negative": SEMANTIC_COLORS["negative"],
+    "cover_subtitle": "#CDD1DA",
+    "cover_meta_label": "#87909D",
+    "cover_meta_value": "#E7E9ED",
+    "cover_note": "#9299A5",
+    "image_panel": "#F3F4F4",
+    "footer": "#B1B1B6",
+    "contact_sheet_background": CHART_COLORS["background"],
+    "contact_sheet_caption": REPORT_COLORS["grey"],
+    "cover_rule": "rgba(255,255,255,0.10)",
+    "cover_divider": "rgba(255,255,255,0.08)",
 }
 
-# Reference dimensions for font scaling calculations.
-_REFERENCE_WIDTH = 1200
-_REFERENCE_HEIGHT = 800
 
-# Font scale clamp range — prevents text from becoming unreadably
-# small on tiny charts or comically large on huge ones.
-_FONT_SCALE_MIN = 0.55
-_FONT_SCALE_MAX = 1.6
-
-
-def compute_font_scale(width: int, height: int) -> float:
-    """Compute a font scale factor relative to the reference dimensions.
-
-    Uses the geometric mean of (width, height) compared to the reference
-    so that both dimensions contribute. The result is clamped to keep
-    text readable at extremes.
-
-    Args:
-        width: Chart width in pixels.
-        height: Chart height in pixels.
-
-    Returns:
-        A multiplier (e.g. 0.7 means "70 % of base size").
-    """
-    ref_diag = math.sqrt(_REFERENCE_WIDTH * _REFERENCE_HEIGHT)
-    cur_diag = math.sqrt(width * height)
-    raw = cur_diag / ref_diag
-    return max(_FONT_SCALE_MIN, min(_FONT_SCALE_MAX, raw))
+def canonical_color_values(include_shell: bool = False) -> set:
+    """Return every color value governed by this component."""
+    values = (
+        set(REPORT_COLORS.values())
+        | set(SEMANTIC_COLORS.values())
+        | set(STRUCTURE_COLORS.values())
+        | set(CHART_COLORS.values())
+    )
+    for scale in COLOR_SCALES.values():
+        values.update(stop[1] for stop in scale)
+    if include_shell:
+        values.update(REPORT_STYLE_COLORS.values())
+    return values
 
 
-def compute_font_sizes(width: int, height: int) -> dict:
-    """Return a dict of font sizes scaled for the given chart dimensions.
+def is_canonical_color(value, include_shell: bool = False) -> bool:
+    """True when a hex/rgb/rgba value resolves to a governed color."""
+    if not isinstance(value, str):
+        return False
+    canonical = canonical_color_values(include_shell=include_shell)
+    if value.lower() in {item.lower() for item in canonical}:
+        return True
 
-    Args:
-        width: Chart width in pixels.
-        height: Chart height in pixels.
-
-    Returns:
-        Dict with keys 'title', 'axis', 'legend', 'annotation' — each
-        an integer point size.
-    """
-    scale = compute_font_scale(width, height)
-    return {k: max(8, round(v * scale)) for k, v in _BASE_FONT_SIZES.items()}
-
-
-# Legacy constant — kept for backward compatibility when callers
-# reference ak.FONT_SIZES directly. These are the *unscaled* base sizes.
-FONT_SIZES = dict(_BASE_FONT_SIZES)
-
-# ─────────────────────────────────────────────
-# Style defaults (unscaled — apply_theme patches these dynamically)
-# ─────────────────────────────────────────────
-
-STYLE_DEFAULTS = {
-    'font': {
-        'family': FONT_FAMILIES['primary'],
-        'size': FONT_SIZES['axis'],
-        'color': CHART_COLORS['text'],
-    },
-    'title_font': {
-        'family': FONT_FAMILIES['title'],
-        'size': FONT_SIZES['title'],
-        'color': CHART_COLORS['text'],
-    },
-    'axis_tickfont': {
-        'family': FONT_FAMILIES['axis'],
-        'size': FONT_SIZES['axis'],
-        'color': CHART_COLORS['text'],
-    },
-    'margin': {
-        'l': 20,
-        'r': 20,
-        't': 20,
-        'b': 20,
-    },
-    'axis': {
-        'showgrid': False,
-        'gridwidth': 1,
-        'gridcolor': CHART_COLORS['grid_dark'],
-        'zeroline': False,
-        'zerolinewidth': 1,
-        'zerolinecolor': CHART_COLORS['grid_dark'],
-        'showline': False,
-        'title': None,
-        'ticklen': 19,
-        'tickwidth': 1,
-        'tickcolor': CHART_COLORS['grid_dark'],
-    },
-    'xaxis': {
-        'showgrid': False,
-        'zeroline': False,
-        'showline': False,
-        'title': None,
-        'tickangle': 0,
-        'ticklen': 19,
-        'tickwidth': 1,
-        'tickcolor': CHART_COLORS['grid_dark'],
-    },
-    'yaxis': {
-        'showgrid': True,
-        'gridwidth': 1,
-        'gridcolor': CHART_COLORS['grid_dark'],
-        'zeroline': True,
-        'zerolinewidth': 1,
-        'zerolinecolor': CHART_COLORS['grid_dark'],
-        'showline': False,
-        'title': None,
-        'ticklen': 19,
-        'tickwidth': 1,
-        'tickcolor': CHART_COLORS['grid_dark'],
-    },
-    'grid': {
-        'width': 1,
-    },
-    'legend': {
-        'borderwidth': 0,
-        'bgcolor': 'rgba(0,0,0,0)',
-        'orientation': "h",
-        'yanchor': "bottom",
-        'y': 1.02,
-        'xanchor': "right",
-        'x': 1,
-        'title': None,
-        'traceorder': 'normal',
-        'font': {
-            'family': FONT_FAMILIES['primary'],
-            'size': FONT_SIZES['legend'],
-            'color': CHART_COLORS['text'],
-        },
-    },
-}
-
-# ─────────────────────────────────────────────
-# Margin presets
-# ─────────────────────────────────────────────
-
-MARGIN_PRESETS = {
-    'minimal': {'l': 20, 'r': 20, 't': 20, 'b': 20},
-    'standard': {'l': 40, 'r': 40, 't': 40, 'b': 40},
-    'wide': {'l': 60, 'r': 60, 't': 60, 'b': 60},
-}
-
-# ─────────────────────────────────────────────
-# Size presets (width × height in pixels)
-# ─────────────────────────────────────────────
-
-SIZE_PRESETS = {
-    'full':   {'width': 1200, 'height': 800},
-    'half':   {'width': 600,  'height': 400},
-    '18:9':   {'width': 1728, 'height': 864},
-    '3:1':    {'width': 1728, 'height': 576},
-    '1:1':    {'width': 1152, 'height': 1152},
-    '16:9':   {'width': 1920, 'height': 1080},
-    '4:3':    {'width': 1200, 'height': 900},
-    'type_a': {'width': 1275, 'height': 900},
-    'type_b': {'width': 1200, 'height': 750},
-    'type_c': {'width': 1800, 'height': 1050},
-    'type_d': {'width': 1800, 'height': 1125},
-    'type_e': {'width': 825,  'height': 975},
-    'type_f': {'width': 825,  'height': 900},
-}
+    match = re.fullmatch(
+        r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*[\d.]+)?\s*\)",
+        value,
+        re.IGNORECASE,
+    )
+    if not match:
+        return False
+    rgb = tuple(int(channel) for channel in match.groups())
+    for color in canonical:
+        if isinstance(color, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
+            if rgb == tuple(int(color[index:index + 2], 16) for index in (1, 3, 5)):
+                return True
+    return False

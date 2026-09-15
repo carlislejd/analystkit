@@ -1,0 +1,17 @@
+{
+  "name": "analystkit-tools",
+  "owner": {
+    "name": "Josh Carlisle",
+    "email": "josh@bitwiseinvestments.com"
+  },
+  "description": "Agent workflows for creating charts and reports with AnalystKit.",
+  "plugins": [
+    {
+      "name": "analystkit",
+      "source": "./",
+      "description": "Create polished Bitwise-styled charts and reports.",
+      "category": "data-science"
+    }
+  ]
+}
+
