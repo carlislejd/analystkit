@@ -29,11 +29,11 @@ def test_report_palette_and_semantic_roles_match_north_star():
     assert not hasattr(ak, "BITWISE_COLORS")
     assert not hasattr(ak, "REPORT_SERIES_COLORS")
     assert ak.SEMANTIC_COLORS["negative"] not in ak.colors_for(25)
-    assert ak.STRUCTURE_COLORS == {"gridline": "#E3E3E4", "axis": "#C8C9CB"}
+    assert ak.STRUCTURE_COLORS == {"gridline": "#C8C9CA", "axis": "#C8C9CA"}
     assert ak.CHART_COLORS["grid"] == ak.STRUCTURE_COLORS["gridline"]
     assert ak.CHART_COLORS["grid_dark"] == ak.STRUCTURE_COLORS["axis"]
     assert ak.CHART_COLORS["text"] == ak.REPORT_COLORS["black"]
-    assert ak.CHART_COLORS["label"] == ak.REPORT_COLORS["grey"]
+    assert ak.CHART_COLORS["label"] == ak.REPORT_COLORS["black"]
     assert all(
         ak.is_canonical_color(color)
         for _, color in ak.COLOR_SCALES["correlation"]

@@ -34,6 +34,11 @@ def build_figure(kind='bar', size=DEFAULT_REPORT_SIZE_PRESET):
             fig.add_scatter(x=periods, y=values, name=name, mode='lines',
                             **({'stackgroup': 'total'} if kind == 'area' else {}))
     ak.apply_chart_profile(fig, 'report', size_preset=size)
+    # Analytical intervals for these synthetic ranges; linear ticks require dtick.
+    if kind == 'horizontal-bar':
+        fig.update_xaxes(dtick=5)
+    else:
+        fig.update_yaxes(dtick=10 if kind == 'area' else 5)
     ak.attach_chart_metadata(fig, chart_id=f'review.{kind}.{size}',
                              display_name=f'{kind.title()} / {size}',
                              source_labels=['Synthetic QA data'], units='Index',
@@ -89,7 +94,7 @@ def main():
         sections.append(f'<section><h2>{size}</h2><div class="row">{cards}</div></section>')
     (OUTPUT / 'index.html').write_text('''<!doctype html><meta charset="utf-8"><title>Report chart design proofs</title>
 <style>body{font:16px system-ui;margin:24px;background:#eee;color:#222}section{margin-bottom:32px}.row{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}article{background:white;padding:12px;min-width:0}img{width:100%;height:auto}h3{margin:0 0 12px}a{font-size:12px}</style>
-<h1>QR refined chart design proofs</h1><p>Synthetic data. Vertical bar, horizontal bar, stacked area, and line charts in every supported canvas. Five authoritative QR sizes: performance, single-page (default), new-flows, portfolio-performance, and half-page. One canvas-specific Mono Book font size for all labels. SVGs contain chart elements only; labels and links on this page are review furniture.</p>''' + ''.join(sections))
+<h1>QR refined chart design proofs</h1><p>Synthetic data. Vertical bar, horizontal bar, stacked area, and line charts in every supported canvas. Five authoritative QR sizes: performance, single-page (default), new-flows, portfolio-performance, and half-page. Fixed 6 pt Mono Book type and black labels in every canvas. Structural lines use the same neutral and weight; horizontal bars use vertical value-gridlines. SVGs contain chart elements only; labels and links on this page are review furniture.</p>''' + ''.join(sections))
     print(f'Verified {len(records)} SVGs: {OUTPUT / "index.html"}')
 
 

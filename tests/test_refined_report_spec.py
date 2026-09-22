@@ -31,7 +31,7 @@ def test_only_current_sizes_and_single_page_default():
             "width": round(ak.pt_to_px(width)),
             "height": round(ak.pt_to_px(height)),
         }
-        assert set(ak.compute_font_sizes(css["width"], css["height"]).values()) == {ak.pt_to_px({"performance": 8, "single-page": 10, "new-flows": 9, "portfolio-performance": 7, "half-page": 8}[name])}
+        assert set(ak.compute_font_sizes(css["width"], css["height"]).values()) == {ak.pt_to_px(6)}
         assert ak.compute_font_scale(css["width"], css["height"]) == pytest.approx(next(iter(ak.compute_font_sizes(**css).values())) / ak.pt_to_px(ak.CHART_FONT_SIZE_PT))
 
 
@@ -48,7 +48,7 @@ def test_all_chart_roles_are_fixed_mono_book():
     for role in ak.CHART_TYPE_STYLES:
         assert ak.role_family(role, "Japan") == ak.CHART_PLOTLY_FONT_FAMILY
         assert ak.CHART_TYPE_STYLES[role]["weight"] == 375
-    assert {value["size"] for value in ak.REPORT_CHART_TYPE.values()} == {10}
+    assert {value["size"] for value in ak.REPORT_CHART_TYPE.values()} == {6}
     assert ak.BITWISE_LEGEND_WEIGHT == 375
     assert ak.resolve_family("Others", plotly=True) == ak.CHART_PLOTLY_FONT_FAMILY
 
@@ -124,3 +124,28 @@ def test_canvas_font_rule_keeps_mark_geometry_fixed(size, kind):
     assert fig.layout.xaxis.ticklen == ak.pt_to_px(4.5)
     assert ak.scaled_point_value(1, fig.layout.width, fig.layout.height) == ak.pt_to_px(1)
     assert ak.validate_chart(fig)["valid"]
+
+
+@pytest.mark.parametrize("kind", ("bar", "horizontal-bar", "area", "line"))
+def test_updated_value_axes_follow_orientation_and_include_zero(kind):
+    from scripts.verify_report_gallery import build_figure
+    fig = build_figure(kind)
+    value = fig.layout.xaxis if kind == "horizontal-bar" else fig.layout.yaxis
+    category = fig.layout.yaxis if kind == "horizontal-bar" else fig.layout.xaxis
+    assert value.showgrid and not category.showgrid
+    assert value.gridwidth == pytest.approx(0.25)
+    assert value.gridcolor == "#C8C9CA"
+    assert value.zeroline is False
+    assert value.tickmode == "linear" and value.tick0 == 0
+    assert value.range[0] == 0
+    assert fig.layout.xaxis.tickfont.color == "#111921"
+    assert not ak.validate_design(fig)
+    value.gridwidth = 1
+    assert ak.validate_design(fig)
+
+
+def test_period_interval_values_cover_both_edges_and_reject_misalignment():
+    from analystkit.layout import period_interval_points
+    assert period_interval_points([10, 20], [0, 1, 2]) == [(0, 10), (1, 10), (1, 20), (2, 20)]
+    with pytest.raises(ValueError):
+        period_interval_points([10, 20], [0, 1])

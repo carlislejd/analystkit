@@ -210,12 +210,11 @@ SEMANTIC_COLORS = {
     'negative': '#F05B72',
 }
 
-# Structural colors are named separately because a gridline and an axis baseline
-# have different visual jobs. ``CHART_COLORS`` retains its legacy keys as aliases
-# so existing recipes continue to work while resolving to these canonical roles.
+# Structural lines use one neutral: axes, baselines, ticks and gridlines all resolve
+# to #C8C9CA. ``CHART_COLORS`` retains its legacy keys as aliases.
 STRUCTURE_COLORS = {
-    'gridline': '#E3E3E4',
-    'axis': '#C8C9CB',
+    'gridline': '#C8C9CA',
+    'axis': '#C8C9CA',
 }
 
 CHART_COLORS = {
@@ -223,7 +222,8 @@ CHART_COLORS = {
     'grid': STRUCTURE_COLORS['gridline'],
     'grid_dark': STRUCTURE_COLORS['axis'],
     'text': REPORT_COLORS['black'],
-    'label': REPORT_COLORS['grey'],
+    # Every chart label and digit uses the Report black ink.
+    'label': REPORT_COLORS['black'],
 }
 
 # Continuous scales are colors too. Governed charts use these explicit stops

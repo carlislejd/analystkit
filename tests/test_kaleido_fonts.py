@@ -106,6 +106,6 @@ def test_svg_export_contains_one_portable_font_and_physical_dimensions(tmp_path,
     x_label = root.find('.//s:g[@class="xtick"]/s:text', namespace)
     y_label = root.find('.//s:g[@class="ytick"]/s:text', namespace)
     assert x_label.get("text-anchor") == "middle"
-    assert float(x_label.get("y")) == pytest.approx(200 + ak.pt_to_px(6.12) + 0.715 * ak.pt_to_px(8))
+    assert float(x_label.get("y")) == pytest.approx(200 + ak.pt_to_px(6.12) + 0.715 * ak.pt_to_px(6))
     assert y_label.get("text-anchor") == "end"
     assert float(y_label.get("x")) == pytest.approx(30 - ak.pt_to_px(6.12))

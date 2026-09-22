@@ -15,7 +15,7 @@ const root=path.resolve(__dirname,'..');
      const description=document.createElement('p');description.className='description';description.textContent=(entry.report_size?'Report canvas':'Compatibility canvas')+' · '+entry.width_pt+' × '+entry.height_pt+' pt · '+entry.font_size_pt+' pt type · Vertical bar, area, line, and horizontal bar';title.after(description);
      section.querySelectorAll('a').forEach(a=>a.remove());
      section.querySelectorAll('img').forEach(img=>{img.style.width=entry.width+'px';});
-     const foot=document.createElement('footer');foot.innerHTML='<span>Synthetic sample data · QR refined specification · 15 September 2026</span><span>Vector charts · Titles and legends belong in the document</span>';section.append(foot);
+     const foot=document.createElement('footer');foot.innerHTML='<span>Synthetic sample data · QR refined specification · 22 September 2026</span><span>Vector charts · Titles and legends belong in the document</span>';section.append(foot);
    });
  },sizes);
  await page.addStyleTag({content:`

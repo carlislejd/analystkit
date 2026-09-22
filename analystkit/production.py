@@ -34,6 +34,7 @@ from .layout import (
     REPORT_SIZE_PRESETS,
     STYLE_DEFAULTS,
     chart_type_for_figure,
+    axis_layout_for,
     clear_chart_title,
     get_chart_title_text,
     legend_layout,
@@ -356,7 +357,8 @@ def validate_design(fig):
 
     for axis_name in ("xaxis", "yaxis"):
         axis = getattr(fig.layout, axis_name)
-        expected = STYLE_DEFAULTS[axis_name]
+        horizontal = any(t.type == 'bar' and t.orientation == 'h' for t in fig.data)
+        expected = axis_layout_for(chart_type_for_figure(fig), 'h' if horizontal else 'v')[axis_name]
         common_keys = (
             "showgrid",
             "showline",
@@ -366,6 +368,9 @@ def validate_design(fig):
         )
         for key in common_keys:
             check(f"layout.{axis_name}.{key}", getattr(axis, key), expected[key])
+        if expected["showgrid"]:
+            for key in ("gridwidth", "gridcolor", "tickmode", "tick0", "rangemode"):
+                check(f"layout.{axis_name}.{key}", getattr(axis, key), expected[key])
         if axis_name == "xaxis":
             for key in ("linecolor", "linewidth", "side"):
                 check(f"layout.{axis_name}.{key}", getattr(axis, key), expected[key])
@@ -376,7 +381,7 @@ def validate_design(fig):
                 "outside bottom",
             )
         else:
-            for key in ("gridwidth", "gridcolor", "zerolinewidth", "zerolinecolor"):
+            for key in ("gridwidth", "gridcolor"):
                 check(f"layout.{axis_name}.{key}", getattr(axis, key), expected[key])
             check(
                 f"layout.{axis_name}.ticklabelposition",

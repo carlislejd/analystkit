@@ -1,7 +1,7 @@
 # AnalystKit Report Chart Recipes
 
-AnalystKit creates QR report charts as editable vector SVGs. The September 15,
-2026 handoff is authoritative: `analystkit/colors.py`, `typography.py`, and
+AnalystKit creates QR report charts as editable vector SVGs. The September 22,
+2026 component update is authoritative: `analystkit/colors.py`, `typography.py`, and
 `layout.py` own every visual rule. Rendering code consumes these modules.
 
 | Preset | Width × height (points) | Intended use |
@@ -17,9 +17,8 @@ chart profile is `report`; `single-page` is its default. Exported dimensions
 include the plot, ticks, and labels.
 
 All chart text is PP Neue Montreal Mono Book, weight 375. One font size applies
-to every role within each canvas: performance 8 pt, single-page 10 pt, new-flows
-9 pt, portfolio-performance 7 pt, and half-page 8 pt. These sizes are owned by
-`typography.REPORT_FONT_SIZES_PT`; only type scales, while design geometry stays fixed. SVGs use physical point dimensions while
+to every role in every canvas: fixed 6 pt, owned by
+`typography.REPORT_FONT_SIZES_PT`. Neither type nor design geometry scales with the canvas. SVGs use physical point dimensions while
 retaining Plotly's CSS-pixel viewBox. The complete bundled Mono Book font is
 embedded, and labels remain editable text. Illustrator editing requires the
 same bundled font on the editing computer; embedding alone does not establish
@@ -55,6 +54,10 @@ Build custom figures with Plotly graph objects for stacked series, comparisons,
 financial data, or analytical annotations. `create_chart()` is for simple data.
 Do not override fonts, dimensions, opacity, spacing, or mark geometry afterward.
 Analytical tick values and ranges may be supplied without restating design rules.
+The value axis now uses linear ticks: supply `dtick` appropriate to the data
+(e.g. 5 for a 0–35 range) to avoid Plotly defaulting to one-unit spacing.
+`layout.period_interval_points()` is opt-in for whole-period area values;
+point-in-time series should retain their original coordinates.
 
 ## Refresh scripts
 
@@ -71,7 +74,7 @@ values belong in `fig.layout.meta["analystkit"]`.
 
 ## Visual review
 
-Run `python3 scripts/verify_report_gallery.py` for fifteen SVGs: bar, stacked
+Run `python3 scripts/verify_report_gallery.py` for twenty SVGs: vertical bar, horizontal bar, stacked
 area, and line in the five sizes. Check physical dimensions, fixed type size,
 editable labels, embedded fonts, opacity, tick alignment and clipping. Examples
 under `examples/production_contract` show performance, flows, and a matrix.

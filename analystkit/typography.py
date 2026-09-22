@@ -76,13 +76,13 @@ FONT_FORMATS = {
 }
 
 FONT_WEIGHTS = {"light": 300, "book": 375, "regular": 400, "medium": 500, "bold": 700}
-# One point size for every role within a canvas, regardless of chart kind.
+# Every report chart role and canvas uses the same fixed size.
 REPORT_FONT_SIZES_PT = {
-    "performance": 8,
-    "single-page": 10,
-    "new-flows": 9,
-    "portfolio-performance": 7,
-    "half-page": 8,
+    "performance": 6,
+    "single-page": 6,
+    "new-flows": 6,
+    "portfolio-performance": 6,
+    "half-page": 6,
 }
 CHART_FONT_SIZE_PT = REPORT_FONT_SIZES_PT["single-page"]
 CHART_FONT_WEIGHT = 375  # Book named instance, verified from the supplied font.
@@ -288,31 +288,26 @@ FONT_SIZES_PT = {
 # Base Plotly sizes at the reference canvas, in pixels.
 FONT_SIZES = {role: pt_to_px(size) for role, size in FONT_SIZES_PT.items()}
 
-# Custom native SVG canvases scale from the default by square root of area.
-# Governed report charts always resolve to the explicit, visually reviewed sizes.
-FONT_SCALE_LIMITS = {"min": 0.7, "max": 1.0}
+# Chart typography is intentionally fixed; it does not scale with a canvas.
+FONT_SCALE_LIMITS = {"min": 1.0, "max": 1.0}
 MIN_FONT_SIZE = pt_to_px(min(REPORT_FONT_SIZES_PT.values()))
 
 
 def compute_font_size_pt(width: int, height: int) -> float:
-    """Resolve one type size from CSS canvas dimensions, shared by all renderers."""
-    from .layout import SIZE_PRESETS
+    """Return the fixed 6 pt chart size for every canvas."""
     if width <= 0 or height <= 0:
         raise ValueError("Chart dimensions must be positive")
-    for name, dimensions in SIZE_PRESETS.items():
-        if width == dimensions["width"] and height == dimensions["height"]:
-            return REPORT_FONT_SIZES_PT[name]
-    reference = SIZE_PRESETS["single-page"]
-    return CHART_FONT_SIZE_PT * (width * height / (reference["width"] * reference["height"])) ** 0.5
+    return CHART_FONT_SIZE_PT
 
 
 def compute_font_scale(width: int, height: int) -> float:
-    """Type scale relative to the default single-page chart."""
-    return compute_font_size_pt(width, height) / CHART_FONT_SIZE_PT
+    """Chart type never scales with the canvas."""
+    compute_font_size_pt(width, height)
+    return 1.0
 
 
 def compute_font_sizes(width: int, height: int) -> dict:
-    """One canvas-specific CSS pixel size for every chart role."""
+    """One fixed CSS pixel size for every chart role."""
     return dict.fromkeys(FONT_SIZES, pt_to_px(compute_font_size_pt(width, height)))
 
 

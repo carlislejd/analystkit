@@ -34,10 +34,10 @@ def test_default_profile_is_single_page_and_fixed_type():
     assert ak.get_chart_metadata(fig)["design_size_preset"] == "single-page"
     assert (fig.layout.width, fig.layout.height) == (816, 320)
     assert fig.layout.font.family == ak.CHART_PLOTLY_FONT_FAMILY
-    assert fig.layout.font.size == ak.pt_to_px(10)
-    assert fig.layout.xaxis.tickfont.size == ak.pt_to_px(10)
-    assert fig.layout.yaxis.tickfont.size == ak.pt_to_px(10)
-    assert fig.layout.legend.font.size == ak.pt_to_px(10)
+    assert fig.layout.font.size == ak.pt_to_px(6)
+    assert fig.layout.xaxis.tickfont.size == ak.pt_to_px(6)
+    assert fig.layout.yaxis.tickfont.size == ak.pt_to_px(6)
+    assert fig.layout.legend.font.size == ak.pt_to_px(6)
 
 
 def test_validation_is_report_aware_and_supports_exceptions():

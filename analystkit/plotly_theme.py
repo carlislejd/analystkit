@@ -10,7 +10,7 @@ from .colors import (
 from .layout import (
     ALL_SIZE_PRESETS, CHART_PROFILE_DEFAULTS, DRAW_LEGEND, MARGIN_PRESETS,
     PLOTLY_AXIS_LABEL_STANDOFF, STYLE_DEFAULTS, chart_type_for_figure,
-    clear_chart_title, legend_layout, tick_length, trace_layout,
+    clear_chart_title, legend_layout, tick_length, trace_layout, axis_layout_for,
 )
 from .typography import compute_font_sizes, pt_to_px
 
@@ -61,7 +61,7 @@ def _apply_axis_buffers(fig):
             fig.update_xaxes(range=list(rng))
     else:
         vals = _value_axis_extents(fig, value_axis='y', category_axis='x')
-        rng = _calculate_axis_buffer(vals, include_zero=any(
+        rng = _calculate_axis_buffer(vals, include_zero=fig.layout.yaxis.rangemode == 'tozero' or any(
             getattr(t, 'type', None) in ('bar', 'histogram', 'funnel')
             or getattr(t, 'stackgroup', None)
             or str(getattr(t, 'fill', '') or '').startswith('tozero')
@@ -191,9 +191,9 @@ def apply_theme(
 
     • Dimensions — via ``size_preset``; explicit ``width``/``height`` are
       available for non-governed custom output.
-    • Typography — every chart role uses the canvas-specific Mono Book size.
-    • Grid & axes — horizontal gridlines on the y-axis, no vertical grid,
-      clean zero-line styling.
+    • Typography — every chart role uses the fixed Mono Book size.
+    • Grid & axes — gridlines follow the numeric axis, with zero on the
+      regular major-tick sequence.
     • Legend — omitted from report charts; the document owns the key.
     • Colors — when ``auto_colors=True`` (default), scalar trace colors are
       assigned from the canonical hierarchy. Set it to False to preserve
@@ -241,7 +241,7 @@ def apply_theme(
 
     margin = MARGIN_PRESETS[margin_preset]
 
-    # Typography supplies one canvas-specific size for every chart role.
+    # Typography supplies one fixed size for every chart role.
     fonts = compute_font_sizes(width, height)
     x_tick_len = _x_tick_len(fig)
 
@@ -267,7 +267,10 @@ def apply_theme(
     )
 
     # --- X-axis ---------------------------------------------------------------
-    xaxis_defaults = STYLE_DEFAULTS['xaxis']
+    horizontal = any(t.type == 'bar' and t.orientation == 'h' for t in fig.data)
+    axes = axis_layout_for(chart_type_for_figure(fig), 'h' if horizontal else 'v')
+    fig.update_layout(**axes)
+    xaxis_defaults = axes['xaxis']
     tickfont_defaults = STYLE_DEFAULTS['axis_tickfont']
     fig.update_xaxes(
         showgrid=xaxis_defaults['showgrid'],
@@ -296,14 +299,12 @@ def apply_theme(
         fig.update_xaxes(range=category_range)
 
     # --- Y-axis ---------------------------------------------------------------
-    yaxis_defaults = STYLE_DEFAULTS['yaxis']
+    yaxis_defaults = axes['yaxis']
     fig.update_yaxes(
         showgrid=yaxis_defaults['showgrid'],
         gridwidth=yaxis_defaults['gridwidth'],
         gridcolor=yaxis_defaults['gridcolor'],
         zeroline=yaxis_defaults['zeroline'],
-        zerolinewidth=yaxis_defaults['zerolinewidth'],
-        zerolinecolor=yaxis_defaults['zerolinecolor'],
         showline=yaxis_defaults['showline'],
         title=yaxis_defaults['title'],
         ticklabelposition='outside',

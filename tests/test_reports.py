@@ -64,7 +64,7 @@ def test_svg_helpers_render_report_charts():
     assert "Monthly" in line
     assert "<rect" in bars
     assert "By month" in bars
-    assert "font-size: 10pt" in ak.report_css()
+    assert "font-size: 6pt" in ak.report_css()
     assert f"font-feature-settings: {ak.MONO_FEATURE_SETTINGS}" in ak.report_css()
 
 

@@ -37,8 +37,10 @@ REPORT_CTX = {
     "label_size": REPORT_CHART_TYPE["axis"]["size"],      # Default canvas type size
     "label_gap": LABEL_GAP_PT,                            # 0.085 in from the axis
     "label_width": 30,                                    # y-label gutter
-    "grid_width": 0.5,                                    # hairline, SOLID in Report
-    "baseline_width": 0.5,                                # hairline, solid
+    # 0.1875 pt resolves to 0.25 CSS px at 96 px/in. Every structural line
+    # uses this one weight: gridlines, zero, axes and ticks.
+    "grid_width": 0.1875,
+    "baseline_width": 0.1875,
     "col_gap": 6,
     "pad_x": 8,                                           # inset before the first bar
     "bar_width": 14,
@@ -157,6 +159,41 @@ def chart_type_for_figure(fig) -> str:
     return str(getattr(fig.data[0], "type", "") or "") if fig.data else ""
 
 
+def axis_layout_for(chart_type: str, orientation: str = "v") -> dict:
+    """Return structural axes for a chart direction.
+
+    Gridlines always follow the numeric value axis. A vertical bar, line or area
+    chart therefore uses horizontal y-gridlines; a horizontal bar chart uses
+    vertical x-gridlines. Zero is a regular major tick, so its line shares the
+    same interval and colour as every other value line.
+    """
+    xaxis = dict(STYLE_DEFAULTS["xaxis"])
+    yaxis = dict(STYLE_DEFAULTS["yaxis"])
+    numeric_axis = xaxis if chart_type == "bar" and orientation == "h" else yaxis
+    category_axis = yaxis if numeric_axis is xaxis else xaxis
+
+    numeric_axis.update(
+        showgrid=True,
+        gridwidth=_GRID_W_PX,
+        gridcolor=STRUCTURE_COLORS["gridline"],
+        # Zero is already a major gridline; do not draw a second overlaid line.
+        zeroline=False,
+        tickmode="linear",
+        tick0=0,
+        rangemode="tozero",
+        tickcolor=STRUCTURE_COLORS["axis"],
+    )
+    category_axis.update(showgrid=False, zeroline=False)
+    return {"xaxis": xaxis, "yaxis": yaxis}
+
+
+def apply_axis_layout(fig, chart_type: str = None, orientation: str = "v"):
+    """Apply the directional value-axis rule to a Plotly figure in place."""
+    kind = chart_type or chart_type_for_figure(fig)
+    fig.update_layout(**axis_layout_for(kind, orientation))
+    return fig
+
+
 # ─────────────────────────────────────────────
 # Resolved Plotly defaults
 # ─────────────────────────────────────────────
@@ -226,11 +263,15 @@ STYLE_DEFAULTS = {
         "gridcolor": STRUCTURE_COLORS["gridline"],
         # The baseline is solid in both contexts and is a separate stroke from the
         # gridlines, in the axis colour rather than the gridline colour.
-        "zeroline": True,
-        "zerolinewidth": _BASE_W_PX,
-        "zerolinecolor": STRUCTURE_COLORS["axis"],
+        # Zero is a normal major gridline, not a second, heavier overlay.
+        "zeroline": False,
         "showline": False,
         "title": None,
+        # Keep zero on the same evenly spaced major-tick sequence as the other
+        # value lines. This prevents a separately positioned zero reference.
+        "tickmode": "linear",
+        "tick0": 0,
+        "rangemode": "tozero",
         "ticklen": 0,
         "tickwidth": _BASE_W_PX,
         "tickcolor": STRUCTURE_COLORS["axis"],
@@ -688,6 +729,38 @@ def period_band_positions(n: int, geo: dict, groups=None):
     boundaries = [edge(a) for a, _ in groups] + [edge(groups[-1][1] + 1)]
     centres = [(edge(a) + edge(b + 1)) / 2 for a, b in groups]
     return boundaries, centres
+
+
+def period_interval_points(values, boundaries):
+    """Expand whole-period values across their complete tick-to-tick bands.
+
+    Use this for area charts whose values describe a period rather than a single
+    instant.  Each value is repeated at its left and right tick boundaries:
+    the Q1 value, for example, runs from the Q1-start tick through the Q2-start
+    tick.  Consecutive periods therefore meet at their shared boundary instead
+    of ending at their label centres.
+
+    Args:
+        values: One value per period, ordered left to right.
+        boundaries: The ``n + 1`` tick-boundary positions returned by
+            :func:`period_band_positions` or ``report_axis_geometry``.
+
+    Returns:
+        A list of ``(x, value)`` pairs.  Adjacent periods intentionally share
+        duplicate x coordinates at their common boundary, creating a vertical
+        transition when their values differ.
+    """
+    values = list(values)
+    boundaries = list(boundaries)
+    if len(boundaries) != len(values) + 1:
+        raise ValueError(
+            "period_interval_points needs one more boundary than period values"
+        )
+    points = []
+    for index, value in enumerate(values):
+        points.extend(((boundaries[index], value),
+                       (boundaries[index + 1], value)))
+    return points
 
 
 def needs_regrouping(series_count: int) -> bool:

@@ -1,7 +1,7 @@
 # AnalystKit API Reference
 
-AnalystKit creates QR report charts as editable vector SVGs. The September 15,
-2026 handoff is authoritative: `analystkit/colors.py`, `typography.py`, and
+AnalystKit creates QR report charts as editable vector SVGs. The September 22,
+2026 component update is authoritative: `analystkit/colors.py`, `typography.py`, and
 `layout.py` own every visual rule. Rendering code consumes these modules.
 
 | Preset | Width × height (points) | Intended use |
@@ -17,9 +17,8 @@ chart profile is `report`; `single-page` is its default. Exported dimensions
 include the plot, ticks, and labels.
 
 All chart text is PP Neue Montreal Mono Book, weight 375. One font size applies
-to every role within each canvas: performance 8 pt, single-page 10 pt, new-flows
-9 pt, portfolio-performance 7 pt, and half-page 8 pt. These sizes are owned by
-`typography.REPORT_FONT_SIZES_PT`; only type scales, while design geometry stays fixed. SVGs use physical point dimensions while
+to every role in every canvas: fixed 6 pt, owned by
+`typography.REPORT_FONT_SIZES_PT`. Neither type nor design geometry scales with the canvas. SVGs use physical point dimensions while
 retaining Plotly's CSS-pixel viewBox. The complete bundled Mono Book font is
 embedded, and labels remain editable text. Illustrator editing requires the
 same bundled font on the editing computer; embedding alone does not establish
@@ -63,8 +62,8 @@ L.REPORT_SIZE_PRESETS
 L.DEFAULT_REPORT_SIZE_PRESET        # single-page
 L.svg_export_attributes("performance")
 L.report_axis_geometry(labels, left_pt, bottom_pt, width_pt, y_ticks)
-T.compute_font_sizes(width, height) # one canvas-specific size for all roles, in CSS pixels
-T.compute_font_scale(width, height) # relative to default single-page type
+T.compute_font_sizes(width, height) # fixed 6 pt for all roles, in CSS pixels
+T.compute_font_scale(width, height) # always 1.0 for positive dimensions
 T.CHART_FONT_SIZE_PT                # 6
 T.CHART_FONT_WEIGHT                 # 375
 T.CHART_FONT_FAMILY                 # PPNeueMontrealMono-Book

@@ -32,8 +32,8 @@ def test_design_components_have_distinct_ownership_and_top_level_identity():
     assert ak.MARGIN_PRESETS is layout.MARGIN_PRESETS
     assert ak.STYLE_DEFAULTS is layout.STYLE_DEFAULTS
     assert ak.REPORT_LAYOUT is layout.REPORT_LAYOUT
-    assert set(typography.FONT_SIZES.values()) == {ak.pt_to_px(10)}
-    assert typography.FONT_SIZES_PT["axis"] == 10
+    assert set(typography.FONT_SIZES.values()) == {ak.pt_to_px(6)}
+    assert typography.FONT_SIZES_PT["axis"] == 6
     assert typography.FONT_SCALE_REFERENCE == {"width": 816, "height": 320}
     assert typography.CHART_TYPE_STYLES["source"]["size_role"] == "annotation"
 
