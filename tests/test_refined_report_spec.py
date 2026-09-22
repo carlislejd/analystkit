@@ -149,3 +149,29 @@ def test_period_interval_values_cover_both_edges_and_reject_misalignment():
     assert period_interval_points([10, 20], [0, 1, 2]) == [(0, 10), (1, 10), (1, 20), (2, 20)]
     with pytest.raises(ValueError):
         period_interval_points([10, 20], [0, 1])
+
+
+@pytest.mark.parametrize("size", EXPECTED_SIZES)
+@pytest.mark.parametrize("kind", ("area", "line"))
+def test_gallery_period_data_reaches_end_boundary(size, kind):
+    from datetime import datetime
+    from scripts.verify_report_gallery import build_figure
+    fig = build_figure(kind, size)
+    boundaries = list(fig.layout.xaxis.tickvals)
+    assert len(boundaries) == 7
+    assert len(fig.layout.annotations) == 6
+    for trace in fig.data:
+        assert trace.x[-1] == boundaries[-1] == fig.layout.xaxis.range[-1]
+        if kind == "area":
+            dates = list(map(datetime.fromisoformat, trace.x))
+            assert len(dates) > 500 and len(set(dates)) == len(dates)
+            assert all((b - a).days == 1 for a, b in zip(dates, dates[1:]))
+            assert trace.line.shape == "linear"
+            assert len(set(trace.y)) > 500
+            assert trace.x[0] == boundaries[0]
+        else:
+            assert list(trace.x) == boundaries[1:]
+    for index, annotation in enumerate(fig.layout.annotations):
+        left, right = map(datetime.fromisoformat, boundaries[index:index + 2])
+        assert datetime.fromisoformat(annotation.x) == left + (right - left) / 2
+    assert ak.validate_chart(fig)["valid"]

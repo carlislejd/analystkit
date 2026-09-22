@@ -57,7 +57,13 @@ Analytical tick values and ranges may be supplied without restating design rules
 The value axis now uses linear ticks: supply `dtick` appropriate to the data
 (e.g. 5 for a 0–35 range) to avoid Plotly defaulting to one-unit spacing.
 `layout.period_interval_points()` is opt-in for whole-period area values;
-point-in-time series should retain their original coordinates.
+point-in-time series should retain their original coordinates. Complete-quarter
+observations belong at the ending boundary when plotted as a line. Partial-quarter
+data must stop at its actual coverage date, even when the axis displays the full
+quarter. Never extend incomplete data just to meet a boundary tick. The gallery
+uses complete-quarter line values and synthetic daily area observations through
+the closing boundary. Quarterly labels describe the axis; they do not require
+quarterly aggregation or step interpolation.
 
 ## Refresh scripts
 
