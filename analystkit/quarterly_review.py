@@ -72,6 +72,16 @@ def enclosing_value_ticks(lower, upper, authored=()):
 def _label_ticks(axis, selected):
     ticks, labels = list(axis.tickvals or ()), list(axis.ticktext or ())
     authored = dict(zip(ticks, labels)) if len(ticks) == len(labels) else {}
+    if not authored and axis.exponentformat == "B":
+        # Plotly's array ticks can suppress the configured currency prefix.
+        def financial_label(value):
+            magnitude = abs(value)
+            units = ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "k"), (1, ""))
+            divisor, unit = next(((scale, symbol) for scale, symbol in units if magnitude >= scale), (1, ""))
+            signed = "−" if value < 0 else ""
+            return f"{signed}{axis.tickprefix or ''}{magnitude / divisor:.6g}{unit}{axis.ticksuffix or ''}"
+
+        return [financial_label(value) for value in selected]
     examples = []
     for value, label in authored.items():
         if _number(value) and value and isinstance(label, str):
@@ -102,6 +112,19 @@ def _label_ticks(axis, selected):
     return formatted if None not in formatted else None
 
 
+def _authored_ticks(axis):
+    values = list(axis.tickvals or ())
+    if values or not axis.range or not _number(axis.dtick) or axis.dtick <= 0:
+        return values
+    low, high = axis.range
+    if not _number(low) or not _number(high) or (high - low) / axis.dtick > 50:
+        return []
+    anchor = axis.tick0 or 0
+    first = ceil((low - anchor) / axis.dtick)
+    last = floor((high - anchor) / axis.dtick)
+    return [anchor + index * axis.dtick for index in range(first, last + 1)]
+
+
 def _apply_value_axes(figure, traces):
     by_ref = defaultdict(list)
     for trace in traces:
@@ -122,7 +145,7 @@ def _apply_value_axes(figure, traces):
         if not values:
             continue
         lower, upper = min(values), max(values)
-        authored = list(axis.tickvals or ())
+        authored = _authored_ticks(axis)
         finite_ticks = [value for value in authored if _number(value)]
         if finite_ticks:
             # Keep the intended scale when it can be represented at this density.
