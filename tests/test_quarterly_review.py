@@ -61,3 +61,13 @@ def test_implicit_financial_ticks_keep_the_authored_currency_and_units():
     fig.update_yaxes(range=[0, 2.1e9], dtick=1e9, tickprefix="$", exponentformat="B")
     render, _ = prepare_review_render(fig)
     assert list(render.layout.yaxis.ticktext) == ["$0", "$1B", "$2B"]
+
+
+def test_whole_period_area_preserves_missing_quarter():
+    fig = go.Figure(go.Scatter(x=["Q1'26", "Q3'26"], y=[5, 20], fill="tozeroy"))
+    apply_chart_profile(fig)
+    render, quarter = prepare_review_render(fig)
+    assert quarter[1] == ["Q1'26", "Q2'26", "Q3'26"]
+    assert list(render.data[0].x) == [0, 1, 2, 3]
+    assert list(render.data[0].y) == [5, None, 20, 20]
+    assert render.data[0].connectgaps is False
