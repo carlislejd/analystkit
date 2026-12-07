@@ -109,3 +109,5 @@ def test_svg_export_contains_one_portable_font_and_physical_dimensions(tmp_path,
     assert float(x_label.get("y")) == pytest.approx(200 + ak.pt_to_px(6.12) + 0.715 * ak.pt_to_px(6))
     assert y_label.get("text-anchor") == "end"
     assert float(y_label.get("x")) == pytest.approx(30 - ak.pt_to_px(6.12))
+    for label in (x_label, y_label):
+        assert label.get("font-feature-settings") == '"ss03" 1, "zero" 0'

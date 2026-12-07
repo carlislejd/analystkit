@@ -265,6 +265,9 @@ def export_chart(
     height: Optional[int] = None,
     scale: Optional[int] = None,
     enforce_design: bool = True,
+    quarterly_review: bool = False,
+    reserve_top: int = 0,
+    reserve_bottom: int = 0,
 ) -> str:
     """Export a chart to a file.
 
@@ -279,6 +282,9 @@ def export_chart(
         scale: Must match the canonical vector scale.
         enforce_design: Validate the final figure and prevent export-time
             dimension overrides. Set False only for an intentional exception.
+        quarterly_review: Apply the QR scales and calendar geometry to a render
+            copy. Source data and the validated figure are preserved.
+        reserve_top, reserve_bottom: Space for QR labels within the preset.
 
     Returns:
         The final file path written.
@@ -354,9 +360,16 @@ def export_chart(
             from ._kaleido import write_static_image
 
             physical_size = REPORT_SIZE_PRESETS.get(size_preset, {})
+            render, quarter = fig, None
+            if quarterly_review:
+                from .quarterly_review import prepare_review_render, write_review_geometry
+
+                render, quarter = prepare_review_render(
+                    fig, reserve_top=reserve_top, reserve_bottom=reserve_bottom
+                )
 
             write_static_image(
-                fig,
+                render,
                 filename,
                 format=fmt,
                 width=export_width,
@@ -365,6 +378,8 @@ def export_chart(
                 physical_width_pt=physical_size.get('width'),
                 physical_height_pt=physical_size.get('height'),
             )
+            if quarterly_review:
+                write_review_geometry(filename, quarter)
         except ValueError:
             raise
         except Exception as exc:
@@ -479,6 +494,11 @@ def apply_range_tick_marks(
     """
     start_ts = pd.Timestamp(start_date)
     end_ts = pd.Timestamp(end_date)
+    meta = dict(fig.layout.meta or {})
+    axes = dict(meta.get("analystkit_period_axes") or {})
+    axes[xaxis_id] = {"period": period, "start": start_ts.isoformat(), "end": end_ts.isoformat()}
+    meta["analystkit_period_axes"] = axes
+    fig.layout.meta = meta
 
     if label_y_position is None:
         label_y_position = RANGE_TICK_LAYOUT["label_y_position"]

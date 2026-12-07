@@ -15,6 +15,7 @@ from .typography import (
     CHART_FONT_WEIGHT,
     LABEL_GAP_PT,
     PLOTLY_FONT_FAMILIES,
+    MONO_FEATURE_SETTINGS,
     PLOTLY_FONT_FILES,
     embed_svg_font,
     pt_to_px,
@@ -58,7 +59,7 @@ def _page_generator(kaleido):
     )
     page.header = page.header.replace(
         '<style id="head-style"></style>',
-        f'<style id="head-style">{css}</style>',
+        f'<style id="head-style">{css} text,tspan{{font-feature-settings:{MONO_FEATURE_SETTINGS};}}</style>',
     )
     page.footer = page.footer.replace(
         '<img id="kaleido-image" />',
@@ -131,7 +132,17 @@ def _normalize_plotly_axis_labels(root) -> None:
             axis_left, axis_y = (float(match.group(1)), float(match.group(2)))
             break
     if axis_left is None or axis_y is None:
-        return
+        # Horizontal bar charts omit the bottom line. Recover the same label
+        # geometry from the plot clip without adding a visible horizontal rule.
+        view = root.find(".//{*}g[@class='overplot']/{*}g")
+        translate = _TRANSLATE.search(view.get("transform", "")) if view is not None else None
+        clip = view.get("clip-path", "")[5:-1] if view is not None else ""
+        bounds = root.find(f".//{{*}}clipPath[@id='{clip}']/{{*}}rect") if clip else None
+        if not translate or bounds is None:
+            return
+        axis_left = float(translate[1])
+        axis_y = float(translate[2] or 0) + float(bounds.get("height"))
+
 
     width, height = map(float, root.get("viewBox").split()[2:])
     font_px = compute_font_sizes(width, height)["axis"]
