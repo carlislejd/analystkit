@@ -262,7 +262,8 @@ def prepare_review_render(fig, *, reserve_top=0, reserve_bottom=0):
 def _make_treemap_labels_readable(root):
     for cell in root.findall(f".//{_XML_SVG}g[@class='slice cursor-pointer']"):
         surface = cell.find(f"{_XML_SVG}path[@class='surface']")
-        label = cell.find(f"{_XML_SVG}g[@class='slicetext']/{_XML_SVG}text")
+        text_group = cell.find(f"{_XML_SVG}g[@class='slicetext']")
+        label = text_group.find(f"{_XML_SVG}text") if text_group is not None else None
         if label is None or surface is None:
             continue
         fill = re.search(r"fill: rgb\((\d+), (\d+), (\d+)\)", surface.get("style", ""))
@@ -272,11 +273,18 @@ def _make_treemap_labels_readable(root):
         linear = [value / 12.92 if value <= .04045 else ((value + .055) / 1.055) ** 2.4 for value in rgb]
         luminance = sum(weight * value for weight, value in zip((.2126,.7152,.0722),linear))
         if luminance < .19:
-            # Retain report-ink fill and add contrast behind the editable glyphs.
-            label.set("paint-order", "stroke fill")
-            label.set("stroke", "white")
-            label.set("stroke-width", "1.5")
-            label.set("stroke-linejoin", "round")
+            lines = [node.text for node in label.findall(f"{_XML_SVG}tspan") if node.text]
+            if not lines:
+                lines = [label.text or ""]
+            width = max(text_width(line, _FONT["size"]) for line in lines) + 2
+            height = _FONT["size"] * (1.1 + (len(lines) - 1) * 1.3)
+            # A separate backing keeps the glyphs dark while leaving the
+            # approved treemap fill unchanged.
+            text_group.insert(0, ET.Element(_XML_SVG + "rect", {
+                "x": f"{-width/2:.3f}", "y": "-7", "width": f"{width:.3f}",
+                "height": f"{height:.3f}", "rx": "1",
+                "fill": "white", "transform": label.get("transform", ""),
+            }))
 
 
 def write_review_geometry(path, quarter):
