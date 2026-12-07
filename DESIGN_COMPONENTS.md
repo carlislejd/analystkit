@@ -30,6 +30,13 @@ X ticks connect to the bottom axis; labels sit between tick boundaries.
 Axis label spacing is 6.12 pt from the axis; data-label spacing is 5.4 pt.
 Colors depend on series count, with Bitwise using its separate black role.
 
+The Quarterly Review exporter uses at most five value lines, including the
+outer lines that enclose the data. Horizontal bars use vertical value lines
+with no bottom axis stroke. Quarterly axes have 4.5 pt boundary ticks at both
+ends, centered labels, and full-width bands for whole-quarter area values.
+The bundled font maps U+0030 to the undotted zero and the exported type also
+selects the undotted feature explicitly.
+
 ## Ownership and enforcement
 
 - `colors.py`: named color roles, series-count sequences, semantic colors, opacity.

@@ -71,13 +71,16 @@ def _apply_axis_buffers(fig):
             fig.update_yaxes(range=list(rng))
 
 
-def _value_axis_extents(fig, value_axis: str, category_axis: str):
+def _value_axis_extents(fig, value_axis: str, category_axis: str, *, traces=None):
     """Collect visible value extents, including cumulative stack totals."""
     values = []
     stacks = {}
     barmode = str(getattr(fig.layout, 'barmode', '') or '').lower()
 
-    for trace_index, trace in enumerate(fig.data):
+    normalized = {}
+    for trace in fig.data if traces is None else traces:
+        if trace.visible in (False, 'legendonly'):
+            continue
         current = getattr(trace, value_axis, None)
         if current is None:
             continue
@@ -88,12 +91,21 @@ def _value_axis_extents(fig, value_axis: str, category_axis: str):
 
         trace_type = getattr(trace, 'type', '')
         stackgroup = getattr(trace, 'stackgroup', None)
-        is_stacked_bar = trace_type == 'bar' and barmode in ('stack', 'relative')
+        base = getattr(trace, 'base', None)
+        is_stacked_bar = trace_type == 'bar' and base is None and barmode in ('stack', 'relative')
         if stackgroup:
             group = ('area', stackgroup)
+            if trace.groupnorm:
+                normalized[group] = trace.groupnorm
         elif is_stacked_bar:
             group = ('bar', getattr(trace, 'offsetgroup', None) or '__all__')
         else:
+            if base is not None:
+                offsets = np.asarray(base, dtype=float)
+                numeric = numeric + offsets
+                values.extend(np.atleast_1d(offsets)[np.isfinite(np.atleast_1d(offsets))].tolist())
+            elif trace_type == 'bar' or str(getattr(trace, 'fill', '')) in ('tozerox', 'tozeroy'):
+                values.append(0.)
             values.extend(numeric[np.isfinite(numeric)].tolist())
             continue
 
@@ -117,10 +129,11 @@ def _value_axis_extents(fig, value_axis: str, category_axis: str):
             bucket[key] = (positive, negative)
 
     barnorm = str(getattr(fig.layout, 'barnorm', '') or '').lower()
-    for (kind, _), category_totals in stacks.items():
-        if kind == 'bar' and barnorm in ('percent', 'fraction'):
-            upper = 100.0 if barnorm == 'percent' else 1.0
-            values.extend((0.0, upper))
+    for group, category_totals in stacks.items():
+        norm = barnorm if group[0] == 'bar' else normalized.get(group)
+        if norm in ('percent', 'fraction'):
+            upper = 100.0 if norm == 'percent' else 1.0
+            values.extend((-upper if any(n < 0 for _, n in category_totals.values()) else 0., upper))
             continue
         for positive, negative in category_totals.values():
             values.extend((negative, positive))

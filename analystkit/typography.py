@@ -126,7 +126,7 @@ def resolve_family(text, context: str = "report", plotly: bool = False) -> str:
 # ─────────────────────────────────────────────
 
 BLANK_ZERO_FEATURE = "ss03"
-MONO_FEATURE_SETTINGS = '"%s" 1' % BLANK_ZERO_FEATURE
+MONO_FEATURE_SETTINGS = '"%s" 1, "zero" 0' % BLANK_ZERO_FEATURE
 
 
 def feature_settings_for(family: str) -> str:
@@ -464,15 +464,17 @@ def embed_svg_font(svg: str, font_path=None) -> str:
             continue
         node.set('font-family', CHART_PLOTLY_FONT_FAMILY)
         node.set('font-weight', str(CHART_FONT_WEIGHT))
+        node.set('font-feature-settings', MONO_FEATURE_SETTINGS)
         # Override earlier inline or class font choices without changing font size,
         # anchors, coordinate units, transforms, text content or line structure.
         declarations = []
         for declaration in node.get('style', '').split(';'):
             declaration = declaration.strip()
             property_name = declaration.partition(':')[0].strip().lower()
-            if declaration and property_name not in ('font-family', 'font-weight', 'font-style'):
+            if declaration and property_name not in ('font-family', 'font-weight', 'font-style', 'font-feature-settings'):
                 declarations.append(declaration)
         declarations.extend(("font-family:'PPNeueMontrealMono-Book'",
-                             'font-weight:375', 'font-style:normal'))
+                             'font-weight:375', 'font-style:normal',
+                             'font-feature-settings:' + MONO_FEATURE_SETTINGS))
         node.set('style', ';'.join(declarations))
     return ET.tostring(root, encoding='unicode')
