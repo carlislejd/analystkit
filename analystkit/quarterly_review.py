@@ -72,6 +72,16 @@ def enclosing_value_ticks(lower, upper, authored=()):
 def _label_ticks(axis, selected):
     ticks, labels = list(axis.tickvals or ()), list(axis.ticktext or ())
     authored = dict(zip(ticks, labels)) if len(ticks) == len(labels) else {}
+    if not authored and axis.exponentformat == "B":
+        # Plotly's array ticks can suppress the configured currency prefix.
+        def financial_label(value):
+            magnitude = abs(value)
+            units = ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "k"), (1, ""))
+            divisor, unit = next(((scale, symbol) for scale, symbol in units if magnitude >= scale), (1, ""))
+            signed = "−" if value < 0 else ""
+            return f"{signed}{axis.tickprefix or ''}{magnitude / divisor:.6g}{unit}{axis.ticksuffix or ''}"
+
+        return [financial_label(value) for value in selected]
     examples = []
     for value, label in authored.items():
         if _number(value) and value and isinstance(label, str):
@@ -102,6 +112,19 @@ def _label_ticks(axis, selected):
     return formatted if None not in formatted else None
 
 
+def _authored_ticks(axis):
+    values = list(axis.tickvals or ())
+    if values or not axis.range or not _number(axis.dtick) or axis.dtick <= 0:
+        return values
+    low, high = axis.range
+    if not _number(low) or not _number(high) or (high - low) / axis.dtick > 50:
+        return []
+    anchor = axis.tick0 or 0
+    first = ceil((low - anchor) / axis.dtick)
+    last = floor((high - anchor) / axis.dtick)
+    return [anchor + index * axis.dtick for index in range(first, last + 1)]
+
+
 def _apply_value_axes(figure, traces):
     by_ref = defaultdict(list)
     for trace in traces:
@@ -122,7 +145,7 @@ def _apply_value_axes(figure, traces):
         if not values:
             continue
         lower, upper = min(values), max(values)
-        authored = list(axis.tickvals or ())
+        authored = _authored_ticks(axis)
         finite_ticks = [value for value in authored if _number(value)]
         if finite_ticks:
             # Keep the intended scale when it can be represented at this density.
@@ -154,6 +177,18 @@ def _period(value):
     return pd.Period(year=year, quarter=int(match[1]), freq="Q")
 
 
+def _whole_period_area(trace, indexed_values, boundaries):
+    values = dict(indexed_values)
+    if len(values) != len(indexed_values):
+        raise ValueError("Whole-quarter area input needs one value per quarter.")
+    bands = period_interval_points([values.get(index) for index in range(len(boundaries) - 1)], boundaries)
+    # The horizontal-then-vertical path uses one value at each band start.
+    # Keep the last band end and preserve unobserved periods as gaps.
+    trace.x, trace.y = tuple(zip(*(bands[::2] + bands[-1:])))
+    trace.line.shape = "hv"
+    trace.connectgaps = False
+
+
 def _quarter_axis(figure, traces):
     # Work only on the primary x-axis. An explicitly quarterly date axis can
     # contain point observations, which retain their date and interpolation.
@@ -176,17 +211,8 @@ def _quarter_axis(figure, traces):
             xs = [positions[_period(x)] if x is not None else None for x in trace.x]
             is_area = trace.type.startswith("scatter") and (trace.stackgroup or trace.fill not in (None, "none"))
             if is_area:
-                # Reuse equal-band coordinates. A stacked trace uses hv plus a
-                # terminal value so Plotly receives only one sample per x.
-                pairs = [pair for index, value in zip(xs, trace.y) if index is not None
-                         for pair in period_interval_points([value], [index, index + 1])]
-                if trace.stackgroup:
-                    if pairs and len(pairs) == 2 * len(quarters) and len({x for x, _ in pairs[::2]}) == len(quarters):
-                        starts = sorted(pairs[::2])
-                        pairs = starts + [(starts[-1][0] + 1, starts[-1][1])]
-                        trace.line.shape = "hv"
-                if pairs:
-                    trace.x, trace.y = tuple(zip(*pairs))
+                values = [(index, value) for index, value in zip(xs, trace.y) if index is not None]
+                _whole_period_area(trace, values, list(range(len(quarters) + 1)))
             else:
                 trace.x = [x + .5 if x is not None else None for x in xs]
         axis.update(type="linear", range=[0, len(quarters)], categoryarray=None)
@@ -202,16 +228,12 @@ def _quarter_axis(figure, traces):
                 continue
             if not trace.stackgroup and trace.fill in (None, "none"):
                 continue
-            dates_by_period = [(pd.Timestamp(x).to_period("Q"), value) for x, value in zip(trace.x, trace.y)]
-            if len(set(period for period, _ in dates_by_period)) != len(dates_by_period):
-                raise ValueError("Whole-quarter area input needs one value per quarter.")
-            dates_by_period.sort()
-            if [p for p, _ in dates_by_period] == list(quarters):
-                values = [value for _, value in dates_by_period]
+            positions = {period: index for index, period in enumerate(quarters)}
+            indexed = [(positions[p], value) for x, value in zip(trace.x, trace.y)
+                       if x is not None and (p := pd.Timestamp(x).to_period("Q")) in positions]
+            if indexed:
                 trace.xperiod = None
-                trace.x = [value.isoformat() for value in dates]
-                trace.y = values + [values[-1]]
-                trace.line.shape = "hv"
+                _whole_period_area(trace, indexed, [value.isoformat() for value in dates])
         bounds = [(value - first) / (last - first) for value in dates]
     else:
         return None
